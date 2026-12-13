@@ -14,7 +14,8 @@ def inline(match):
 html = (root / 'index.html').read_text()
 css = (root / 'style.css').read_text()
 js = (root / 'game.js').read_text()
-html = html.replace('<script src="spirits.js"></script>', '<script>'+(root / 'spirits.js').read_text()+'</script>')
+for script in ("spirits.js", "motion.js"):
+    html = html.replace(f'<script src="{script}"></script>', '<script>'+(root / script).read_text()+'</script>')
 html = html.replace('<link rel="stylesheet" href="style.css">', '<style>'+css+'</style>')
 html = html.replace('<script src="game.js"></script>', '<script>'+js+'</script>')
 html = html.replace('<script src="journey.js"></script>', '<script>'+(root / 'journey.js').read_text()+'</script>')

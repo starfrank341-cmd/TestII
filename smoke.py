@@ -49,7 +49,7 @@ with sync_playwright() as app:
         if(kills)return false;
         gainSparks(1);
         if(kills!==1||drops.length||hero.charge)return false;
-        chapter=3;wave=4;nextWave();
+        chapter=3;wave=4;nextWave();skipScene();
         const boss=foes[0];boss.wait=0;
         moveEnemy(boss,.01);moveEnemy(boss,.01);
         if(!boss.pulse||boss.pulse.r<=1)return false;
@@ -96,7 +96,7 @@ with sync_playwright() as app:
         assert p.locator('.choice').count() == 3
         p.locator('.choice').first.click()
         assert p.evaluate('wave') == wave+1
-    p.evaluate("hurt(foes.find(e=>e.type==='lord'),1000,0)")
+    p.evaluate("skipScene();hurt(foes.find(e=>e.type==='lord'),1000,0)")
     p.get_by_text('Босс повержен').wait_for()
     saved = p.evaluate('[score,kills,hero.skills,hero.power,hero.range,runId]')
     p.get_by_text('Сохранить и выйти').click()
@@ -118,7 +118,7 @@ with sync_playwright() as app:
             assert len(set(p.locator('.choice').all_text_contents())) == 3
             p.locator('.choice').first.click()
             assert p.evaluate('totalWave()') == chapter*5+wave+1
-        p.evaluate("hurt(foes.find(e=>e.type==='lord'),1000,0)")
+        p.evaluate("skipScene();hurt(foes.find(e=>e.type==='lord'),1000,0)")
         p.get_by_text('Босс повержен').wait_for(timeout=3000)
         if chapter<4:
             p.get_by_text('Идти дальше').click()
@@ -238,7 +238,7 @@ with sync_playwright() as app:
         const before=JSON.stringify(snapshot()),n=history4.length;
         if(!hero.practice||totalWave()!==25)return false;
         for(const i of [1,2,4]){
-          practice(i);
+          practice(i);skipScene();
           const boss=foes[0];hero.shield=false;hero.inv=0;
           const hp=hero.hp;
           castSpirit(boss);
@@ -249,10 +249,10 @@ with sync_playwright() as app:
           if(!boss.cast.second||boss.cast.lines.length!==[0,5,0,0,3][i])return false;
           hero.inv=2;moveSpirit(boss,1.15);
           if(i===2 ? shots.length!==9 : hero.hp!==hp-1)return false;
-          hurt(boss,10000,0);step(.01);
+          hurt(boss,10000,0);step(.01);if(scene?.kind!=="victory")return false;skipScene();
           if(mode!=='result')return false;
         }
-        practice(1);finish(false,true);
+        practice(1);skipScene();finish(false,true);
         return JSON.stringify(snapshot())===before&&history4.length===n;
     }""")
     assert p.evaluate("""() => {
@@ -275,10 +275,47 @@ with sync_playwright() as app:
         time+=3;chainDash(hero);
         return hero.chain===1&&hero.longest===3;
     }""")
+    # Intro, victory and defeat use a separate clock and allow skipping.
+    assert p.evaluate("""() => {
+        if(!['action','stride'].every(id=>document.getElementById(id).naturalWidth===1200))return false;
+        practice(2);
+        if(scene?.kind!=='intro'||mode!=='scene')return false;
+        const before=time;sceneFrame(.24);drawScene();
+        return time===before && hero.hp===hero.max;
+    }""")
+    p.keyboard.press('Space')
+    assert p.evaluate("mode==='run' && hero.cd<=0")
+    p.evaluate("hero.shield=false;hero.inv=0;hero.hp=1;damage();step(.01)")
+    assert p.evaluate("scene?.kind==='fallen'")
+    p.mouse.click(600,300)
+    assert p.evaluate("mode==='result'")
+    p.emulate_media(reduced_motion="reduce")
+    assert p.evaluate("""() => {
+        practice(4);
+        if(scene||mode!=='run')return false;
+        hurt(foes[0],10000,0);step(.01);
+        return !scene && mode==='result';
+    }""")
+    p.emulate_media(reduced_motion="no-preference")
+    assert p.evaluate("""() => {
+        for(const kind of [0,1,2]){
+            resetRun(kind);nextWave();foes=[];keys.add('KeyD');
+            step(.01);draw();
+            if(!hero.running||!hero.walk)return false;
+            spawn("wisp",hero.x+30,hero.y);hero.attack=0;step(.01);draw();
+            if(!hero.swing)return false;
+            hero.inv=0;damage();draw();if(!hero.recoil)return false;
+        }
+        home();return true;
+    }""")
     p.close()
 
     m = boot(browser, 390, 844, True)
     assert m.evaluate('rotated && W>H && field.width>field.height')
+    m.evaluate('practice(0)')
+    m.touchscreen.tap(180,420)
+    assert m.evaluate("mode==='run' && hero.dash===0")
+    m.evaluate('home()')
     m.tap('#start')
     session = m.context.new_cdp_session(m)
     for action, x in [('touchStart', 90), ('touchMove', 150)]:

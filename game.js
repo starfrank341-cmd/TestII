@@ -149,7 +149,7 @@ function change(next) {
     (["guide", "paths"].includes(mode) && !$("main").hidden);
   document.body.classList.toggle("playing", !home);
   $("main").hidden = $("footer").hidden = !home;
-  $("#overlay").hidden = mode === "menu" || mode === "run";
+  $("#overlay").hidden = mode === "menu" || mode === "run" || mode === "scene";
   $("#stop").hidden = mode !== "run";
   $("#technique").hidden = $("#boost").hidden = mode !== "run" || !touch;
   $("main").inert = $("nav").inert = !$("#overlay").hidden;
@@ -748,6 +748,8 @@ function classSkills(dt, rushing) {
         power: h.power + 1,
       });
       h.orb = h.rate;
+      h.swing = 0.26;
+      if (!rushing) h.face = Math.cos(a) > 0 ? 1 : -1;
     }
   }
   if (h.kind === 2 && rushing && h.dash <= 0) {
@@ -933,6 +935,7 @@ function duration() {
   return [0, 18, 24, 28, 30, Infinity][wave];
 }
 function nextWave() {
+  scene = null;
   wave++;
   formation = 0;
   hero.rings = hero.thunder = 0;
@@ -959,6 +962,9 @@ function nextWave() {
     inv: 1,
     attack: 0,
     walk: 0,
+    swing: 0,
+    recoil: 0,
+    running: false,
     slow: 0,
     healed: false,
     chain: 0,
@@ -975,6 +981,7 @@ function nextWave() {
   if (wave === 5) {
     spawn("lord", W / 2, 145);
     announce(encounters[encounter()][2]);
+    beginScene("intro");
   } else
     for (let i = 0; i < 4 + wave; i++) {
       const a = (i * TAU) / (4 + wave);
@@ -1035,6 +1042,11 @@ function dash(a) {
 }
 addEventListener("keydown", (e) => {
   if (e.repeat) return;
+  if (mode === "scene" && ["Space", "Enter", "Escape"].includes(e.code)) {
+    e.preventDefault();
+    skipScene();
+    return;
+  }
   if (e.code === "Escape") {
     if (mode === "layout") endLayout();
     else if (mode === "run") pause();
@@ -1065,6 +1077,11 @@ addEventListener("keydown", (e) => {
 });
 addEventListener("keyup", (e) => keys.delete(e.code));
 field.onpointerdown = (e) => {
+  if (mode === "scene") {
+    e.preventDefault();
+    skipScene();
+    return;
+  }
   if (mode !== "run") return;
   const { x, y } = gamePoint(e);
   if (e.pointerType === "mouse") {
@@ -1692,6 +1709,11 @@ function hurt(e, power, push, pierce = false, drop = true) {
     return;
   }
   burst(e.x, e.y, ink);
+  if (e.type !== "lord" && !quietMotion.matches)
+    effect("dissolve", e.x, e.y, 0.32, {
+      dir: e.x < hero.x ? -1 : 1,
+      actor: { ...e, x: 0, y: 0, flash: 0, hp: e.max, armored: false },
+    });
   kills++;
   if (
     hero.siphon &&
@@ -1748,6 +1770,7 @@ function damage(cause = "Контакт") {
     return;
   }
   hero.hp--;
+  hero.recoil = 0.21;
   if (hero.mask && !hero.maskUsed && hero.hp > 0) {
     hero.maskUsed = true;
     hero.shield = true;
@@ -1995,6 +2018,8 @@ function step(dt) {
   if ((comboTime -= dt) <= 0) combo = 0;
   const h = hero;
   h.inv -= dt;
+  h.recoil -= dt;
+  h.swing -= dt;
   h.attack -= dt;
   if (h.cd > 0 && h.cd <= dt) tone(680, 900, 0.12, 0.028);
   h.cd -= dt;
@@ -2012,7 +2037,8 @@ function step(dt) {
     h.dy = y;
   }
   if (x) h.face = Math.sign(x);
-  h.walk += x || y ? dt * 13 : 0;
+  h.running = !!(x || y);
+  h.walk += h.running ? dt * 13 : 0;
   const speed = rushing ? 1460 : hero.charm === 0 ? 263 : 235;
   h.x = clamp(h.x + x * dt * speed, 20, W - 20);
   h.y = clamp(h.y + y * dt * speed, 82, H - 22);
@@ -2066,6 +2092,7 @@ function step(dt) {
       const a = aim(h, target);
       h.face = Math.cos(a) > 0 ? 1 : -1;
       h.attack = h.rate;
+      h.swing = 0.26;
       h.charged = false;
       if (h.sun && ++h.swings % 3 === 0) {
         effect("nova", h.x, h.y, 0.4, { r: h.range * 2 });
@@ -2127,9 +2154,9 @@ function step(dt) {
     (s) => !s.dead && s.x > -24 && s.x < W + 24 && s.y > -24 && s.y < H + 24,
   );
   foes = foes.filter((e) => e.hp > 0);
-  if (hero.hp <= 0) return finish(false);
+  if (hero.hp <= 0) return beginScene("fallen");
   if (wave === 5 && !foes.some((e) => e.type === "lord")) {
-    reward();
+    beginScene("victory");
     return;
   }
   for (let i = 0; i < foes.length; i++) {
@@ -2166,7 +2193,7 @@ function step(dt) {
     }
   }
   fx = fx.filter((f) => f.life > 0);
-  if (h.hp <= 0) finish(false);
+  if (h.hp <= 0) beginScene("fallen");
 }
 
 // Ink silhouettes, paper grain and foliage are drawn once per viewport.
@@ -2349,10 +2376,10 @@ function warrior(h) {
   oval(c, "#2e191764", 0, 20, 30, 8);
   if (h.inv > 0 && h.inv < 1 && Math.sin(time * 32) > 0 && h.dash <= 0)
     c.globalAlpha *= 0.78;
-  c.translate(0, -Math.abs(Math.sin(h.walk)) * 4);
+
   c.shadowColor = "#fff3ba";
   c.shadowBlur = 6;
-  if (atlas.naturalWidth) paintPortrait(c, hero.kind, 80, -54);
+  if (atlas.naturalWidth) heroMotion(c, h);
   else oval(c, red, 0, 0, 19);
   c.restore();
 }
@@ -2413,7 +2440,8 @@ function paintFx(f) {
   const t = 1 - f.life / f.total;
   c.save();
   c.translate(f.x, f.y);
-  if (f.kind === "bolt") {
+  if (f.kind === "dissolve") dissolve(f, t);
+  else if (f.kind === "bolt") {
     c.globalAlpha = 1 - t;
     for (const [color, w] of [
       ["#5d1688", 8],
@@ -2704,7 +2732,8 @@ function hud() {
 function draw() {
   c.setTransform(dpr * S, 0, 0, dpr * S, 0, 0);
   c.save();
-  if (shake > 0) c.translate(rnd(-shake, shake), rnd(-shake, shake));
+  if (shake > 0 && !quietMotion.matches)
+    c.translate(rnd(-shake, shake), rnd(-shake, shake));
   atmosphere();
   if (eclipse()) {
     for (const e of foes) if (e.type === "lord") drawEclipse(e);
@@ -2823,13 +2852,16 @@ function frame(now) {
   const elapsed = Math.min(0.1, (now - last) / 1000);
   last = now;
   clock += elapsed;
-  if (mode === "run") {
+  if (mode === "scene") {
+    sceneFrame(elapsed);
+  } else if (mode === "run") {
     acc += elapsed;
     while (acc >= 1 / 120 && mode === "run") {
       step(1 / 120);
       acc -= 1 / 120;
     }
-    draw();
+    if (mode === "scene") drawScene();
+    else draw();
   } else if (!$("main").hidden) menuArt();
   else draw();
   requestAnimationFrame(frame);
