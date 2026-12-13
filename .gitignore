@@ -1,1 +1,3 @@
-/dist/
+/dist/*
+!/dist/ronin.html
+!/dist/ronin-itch.zip

@@ -1,7 +1,7 @@
 """Pack the offline edition using only the Python standard library."""
 from base64 import b64encode
 from pathlib import Path
-from zipfile import ZipFile, ZIP_DEFLATED
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 import re
 
 root = Path(__file__).resolve().parent
@@ -26,4 +26,4 @@ html += '\n<!-- Montserrat license\n' + (root / 'art/OFL.txt').read_text() + '\n
 
 # Browser upload for itch.io, with the same tested build at the archive root.
 with ZipFile(root / 'dist/ronin-itch.zip', 'w', compression=ZIP_DEFLATED) as archive:
-    archive.write(root / 'dist/ronin.html', 'index.html')
+    archive.writestr(ZipInfo('index.html'), html.encode('utf-8'), compress_type=ZIP_DEFLATED)
