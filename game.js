@@ -1,0 +1,2837 @@
+"use strict";
+// Keep the game in landscape even when the browser locks the display upright.
+let rotated, viewWidth, viewHeight;
+function measureView() {
+  rotated = innerWidth < innerHeight;
+  viewWidth = Math.max(innerWidth, innerHeight);
+  viewHeight = Math.min(innerWidth, innerHeight);
+  document.body.classList.toggle("rotated", rotated);
+}
+function gamePoint(e) {
+  return rotated
+    ? { x: e.clientY, y: viewHeight - e.clientX }
+    : { x: e.clientX, y: e.clientY };
+}
+measureView();
+const $ = (s) => document.querySelector(s),
+  field = $("#field"),
+  c = field.getContext("2d"),
+  paper = document.createElement("canvas"),
+  g = paper.getContext("2d");
+const TAU = Math.PI * 2,
+  ink = "#211c1b",
+  red = "#bc2414",
+  white = "#fff1d2";
+const rnd = (a, b) => a + Math.random() * (b - a),
+  clamp = (n, a, b) => Math.max(a, Math.min(n, b)),
+  dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y),
+  aim = (a, b) => Math.atan2(b.y - a.y, b.x - a.x);
+const fmt = (t) =>
+  Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
+let W,
+  H,
+  S,
+  dpr,
+  mode = "menu",
+  time = 0,
+  clock = 0,
+  hero,
+  foes,
+  shots,
+  fx,
+  drops,
+  score,
+  kills,
+  wave,
+  chapter,
+  runId,
+  cleared,
+  hazards,
+  strikeIn,
+  formation,
+  remaining,
+  spawnIn,
+  combo,
+  comboTime,
+  best,
+  shake,
+  freeze,
+  banner,
+  serial,
+  choices;
+let keys = new Set(),
+  stick = null,
+  touch = matchMedia("(pointer:coarse)").matches;
+let records = [],
+  sound = true,
+  ac;
+let stats = { runs: 0, wins: 0, boss: 0 };
+try {
+  const data = JSON.parse(localStorage.roninStats);
+  if (data && Object.keys(stats).every((k) => Number.isSafeInteger(data[k])))
+    stats = data;
+} catch {}
+try {
+  records = JSON.parse(localStorage.ronin1 || "[]").filter(
+    (r) => r && [r.score, r.wave, r.time, r.best].every(Number.isFinite),
+  );
+  sound = localStorage.roninSound !== "off";
+} catch {}
+function audio() {
+  if (!sound || !window.AudioContext) return;
+  if (!ac) ac = new AudioContext();
+  if (ac.state === "suspended") ac.resume();
+}
+function tone(hz, end, len, volume = 0.05, type = "sine", delay = 0) {
+  if (!ac || !sound) return;
+  const t = ac.currentTime + delay,
+    osc = ac.createOscillator(),
+    amp = ac.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(hz, t);
+  osc.frequency.exponentialRampToValueAtTime(end, t + len);
+  amp.gain.setValueAtTime(0.0001, t);
+  amp.gain.linearRampToValueAtTime(volume, t + 0.008);
+  amp.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  osc.connect(amp);
+  amp.connect(ac.destination);
+  osc.start(t);
+  osc.stop(t + len);
+}
+function chime() {
+  [293, 440, 587].forEach((n, i) =>
+    tone(n, n, 0.56, 0.05, "triangle", i * 0.09),
+  );
+}
+function soundIcon() {
+  $("#audio use").setAttribute("href", sound ? "#sound" : "#mute");
+  $("#audio").setAttribute("aria-pressed", String(sound));
+}
+soundIcon();
+$("#audio").onclick = () => {
+  sound = !sound;
+  audio();
+  soundIcon();
+  tone(550, 550, 0.4);
+  try {
+    localStorage.roninSound = sound ? "on" : "off";
+  } catch {}
+};
+if (!document.fullscreenEnabled) $("#expand").hidden = true;
+$("#expand").onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else {
+      await document.documentElement.requestFullscreen();
+      try {
+        await screen.orientation.lock("landscape");
+      } catch {}
+    }
+  } catch {
+    $("#expand").hidden = true;
+  }
+};
+function change(next) {
+  mode = next;
+  keys.clear();
+  stick = null;
+  const home =
+    [
+      "menu",
+      "rules",
+      "scores",
+      "roster",
+      "daily",
+      "workshop",
+      "dojo",
+      "profile",
+    ].includes(mode) ||
+    (["guide", "paths"].includes(mode) && !$("main").hidden);
+  document.body.classList.toggle("playing", !home);
+  $("main").hidden = $("footer").hidden = !home;
+  $("#overlay").hidden = mode === "menu" || mode === "run";
+  $("#stop").hidden = mode !== "run";
+  $("#technique").hidden = $("#boost").hidden = mode !== "run" || !touch;
+  $("main").inert = $("nav").inert = !$("#overlay").hidden;
+  if ($("#overlay").hidden) $("#panel").replaceChildren();
+  document.activeElement?.blur();
+}
+function dialog(next, title, html, buttons, back) {
+  change(next);
+  const panel = $("#panel");
+  panel.dataset.mode = next;
+  panel.innerHTML = "<h2>" + title + "</h2>" + html;
+  for (const [label, action, style = ""] of buttons) {
+    const btn = document.createElement("button");
+    btn.className = style;
+    btn.innerHTML = label;
+    btn.onclick = () => {
+      audio();
+      tone(392, 294, 0.15);
+      action();
+    };
+    panel.append(btn);
+  }
+  if (back) {
+    const x = document.createElement("button");
+    x.innerHTML = '<svg><use href="#close"/></svg>';
+    x.className = "close";
+    x.ariaLabel = "Закрыть";
+    x.onclick = back;
+    panel.append(x);
+  }
+  panel.querySelector("button").focus({ preventScroll: true });
+  panel.scrollTop = 0;
+}
+function home() {
+  change("menu");
+  menuArt();
+}
+$("#dojo").onclick = dojo;
+$("#how").onclick = () =>
+  dialog(
+    "rules",
+    "Как играть",
+    `
+<div class="rules"><p>Каждую пятую волну выходит босс. Победи его и реши, идти ли дальше со всеми усилениями. Ронин сам бьёт врагов рядом.</p>
+<p><b>Движение</b> — WASD, стрелки или веди пальцем по экрану.</p>
+<p><b>Рывок</b> — пробел по ходу движения, щелчок мышью к цели или кнопка » на экране. Зелёная метка под героем означает готовность. Повторяй рывки через троих каждые 2,5 секунды для серии и дополнительных очков. Пройди сквозь трёх врагов, чтобы сразу повторить рывок и вернуть 1 жизнь (исцеление раз за волну).</p>
+<p><b>Алые искры</b> — собери 10 для взрыва вокруг героя. Враги, побеждённые взрывом искр, не оставляют искр. После каждой волны выбери усиление и восстанови 1 жизнь. Перед боссом вернутся все жизни. Выйди из цветных кругов до удара стихии.</p>
+<p><b>Особый приём</b> — E или круглая кнопка рядом с рывком. Число показывает секунды до готовности. Описание есть на паузе.</p><p><b>Кицунэ</b> — собери три золотые печати на арене. Лиса будет атаковать ближайшего врага до конца волны.</p><p><b>Пауза</b> — Esc или кнопка Ⅱ.</p></div>`,
+    [
+      ["Начать забег", start, "primary"],
+      ["Враги", () => guide($("#how").onclick)],
+    ],
+    home,
+  );
+$("#scores").onclick = () =>
+  dialog(
+    "scores",
+    "Рекорды",
+    records.length
+      ? "<p>Забеги: " +
+          stats.runs +
+          " · До босса: " +
+          stats.boss +
+          " · Победы: " +
+          stats.wins +
+          "</p><p>Лучшие забеги на этом устройстве</p><table><tr><th>Очки</th><th>Волна</th><th>Серия</th><th>Время</th></tr>" +
+          records
+            .map(
+              (r) =>
+                "<tr><td>" +
+                r.score +
+                "</td><td>" +
+                (r.wave + (r.win ? " ★" : "")) +
+                "</td><td>×" +
+                r.best +
+                "</td><td>" +
+                fmt(r.time) +
+                "</td></tr>",
+            )
+            .join("") +
+          "</table>"
+      : "<p>Здесь появятся результаты после первого завершённого забега.</p>",
+    [
+      ["Журнал забегов", showLog],
+      ["В меню", home],
+    ],
+    home,
+  );
+function resume() {
+  change("run");
+}
+function pause() {
+  if (mode === "run")
+    dialog(
+      "pause",
+      "Пауза",
+      "<p>" +
+        roster[hero.kind].name +
+        " · " +
+        (hero.practice
+          ? "Тренировка"
+          : hero.day
+            ? "Дозор · " + fmt(remaining)
+            : region().title + " · Волна " + totalWave()) +
+        " · " +
+        score +
+        " очков</p><p>" +
+        "<b>" +
+        arts[hero.kind][0] +
+        "</b> · " +
+        arts[hero.kind][1] +
+        "<br>" +
+        (hero.charm >= 0
+          ? "Талисман · " + charms[hero.charm][1] + "<br>"
+          : "") +
+        (skillList() || "Рывок сквозь трёх врагов сразу восстановится.") +
+        "</p>",
+      [
+        ["Продолжить", resume, "primary"],
+        [
+          "Эволюции",
+          () =>
+            showPaths(() => {
+              resume();
+              pause();
+            }, true),
+        ],
+        ...(touch ? [["Положение рывка", editButton]] : []),
+        [
+          "Враги",
+          () =>
+            guide(() => {
+              resume();
+              pause();
+            }),
+        ],
+        ["Завершить забег", () => finish(false, true)],
+      ],
+      resume,
+    );
+}
+$("#stop").onclick = pause;
+window.addEventListener("blur", pause);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) pause();
+});
+const upgrades = [
+  ["風", "Попутный ветер", "Удары на 30% чаще", () => (hero.rate *= 0.77)],
+  ["月", "Лунный серп", "Радиус удара +35%", () => (hero.range *= 1.35)],
+  ["火", "Дух огня", "Урон каждого удара +1", () => hero.power++],
+  [
+    "雷",
+    "Раскат грома",
+    "Рывки на 35% чаще и на 3 урона сильнее",
+    () => {
+      hero.cool *= 0.74;
+      hero.force += 3;
+    },
+  ],
+  [
+    "命",
+    "Второе дыхание",
+    "+2 жизни, полное исцеление. При полном здоровье удары наносят +1 урона",
+    () => {
+      hero.hp = hero.max += 2;
+      hero.vigor = true;
+    },
+  ],
+  [
+    "光",
+    "Сияние",
+    "Взрыв за 8 искр. Дальность сбора +50%",
+    () => {
+      hero.need = 8;
+      hero.magnet *= 1.5;
+    },
+  ],
+  [
+    "影",
+    "Тень ронина",
+    "При ударе тень летит в сторону врага, пронзая строй",
+    () => (hero.shadow = true),
+  ],
+  [
+    "雪",
+    "Белая метель",
+    "Каждый рывок замедляет врагов на 2 секунды",
+    () => (hero.snow = true),
+  ],
+];
+// A chapter has four survival waves and one boss. Keep the local wave
+// index for spawn timing and use a continuous number for scores and UI.
+const regions = [
+  { title: "Кленовая роща", boss: "Владыка они" },
+  {
+    title: "Снежный перевал",
+    boss: "Ледяной тэнгу",
+    hint: "Уходи из синих кругов до падения льда.",
+    color: "#125c92",
+  },
+  {
+    title: "Огненный храм",
+    boss: "Демон пепла",
+    hint: "Из огненных кругов разлетаются искры. Проходи сквозь них рывком.",
+    color: "#bf390d",
+  },
+];
+function region(index = chapter) {
+  return regions[index ? 1 + ((index - 1) % 2) : 0];
+}
+function totalWave() {
+  return chapter * 5 + wave;
+}
+function skillList() {
+  const counts = new Map();
+  for (const name of hero.skills) counts.set(name, 1 + (counts.get(name) || 0));
+  return Array.from(counts, ([name, n]) =>
+    n === 1 ? name : name + " ×" + n,
+  ).join(" · ");
+}
+const advanced = [
+  [
+    "鏡",
+    "Зеркало",
+    "При каждом ударе по врагам тень летит в обратную сторону",
+    () => (hero.mirror = true),
+  ],
+  [
+    "心",
+    "Оберег",
+    "Первый удар по тебе в каждой волне поглощает щит",
+    () => (hero.ward = true),
+  ],
+  [
+    "星",
+    "Метеор",
+    "В конце рывка удар наносит 6 урона вокруг тебя",
+    () => (hero.meteor = true),
+  ],
+  [
+    "魂",
+    "Сбор душ",
+    "+1 искра за рывок через троих",
+    () => (hero.harvest = true),
+  ],
+];
+const mastery = [
+  ["力", "Сила", "Урон удара +1", () => hero.power++],
+  ["嵐", "Буря", "Урон рывка +4", () => (hero.force += 4)],
+  ["炎", "Пламя", "Урон взрыва +8", () => (hero.nova += 8)],
+];
+const skillRegistry = new Map(
+  [...upgrades, ...advanced, ...relics, ...legends, ...mastery].map((u) => [
+    u[1],
+    u[3],
+  ]),
+);
+let checkpoint;
+function updateContinue() {
+  const btn = $("#continue");
+  btn.hidden = !checkpoint;
+  if (checkpoint)
+    btn.textContent = "Продолжить · Волна " + (checkpoint.cleared * 5 + 1);
+}
+try {
+  const saved = JSON.parse(localStorage.roninCheckpoint);
+  if (
+    saved &&
+    typeof saved.id === "string" &&
+    Array.isArray(saved.skills) &&
+    saved.skills.every((name) => skillRegistry.has(name)) &&
+    [
+      saved.cleared,
+      saved.score,
+      saved.best,
+      saved.kills,
+      saved.charge,
+      saved.time,
+    ].every((v) => Number.isFinite(v) && v >= 0) &&
+    Number.isInteger(saved.cleared) &&
+    saved.cleared > 0 &&
+    saved.skills.length === saved.cleared * 4
+  ) {
+    checkpoint = saved;
+  }
+} catch {}
+updateContinue();
+function suspendRun() {
+  const save = {
+    id: runId,
+    kind: hero.kind,
+    charm: hero.charm,
+    revived: !!hero.revived,
+    longest: hero.longest,
+    dashCount: hero.dashCount,
+    recharge: hero.recharge,
+    skills: hero.skills.slice(),
+    charge: hero.charge,
+    cleared,
+    time,
+    score,
+    kills,
+    best,
+  };
+  try {
+    localStorage.setItem("roninCheckpoint", JSON.stringify(save));
+  } catch {
+    $("#saveNotice").textContent =
+      "Браузер заблокировал сохранение. Можно продолжить сейчас.";
+    return;
+  }
+  checkpoint = save;
+  updateContinue();
+  home();
+}
+$("#continue").onclick = () => {
+  const data = checkpoint;
+  if (!data) return;
+  try {
+    localStorage.removeItem("roninCheckpoint");
+  } catch {}
+  checkpoint = null;
+  updateContinue();
+  resetRun(data.kind === 1 || data.kind === 2 ? data.kind : 0);
+  runId = data.id;
+  chapter = cleared = data.cleared;
+  time = data.time;
+  score = data.score;
+  kills = data.kills;
+  best = data.best;
+  hero.skills = data.skills;
+  for (const name of data.skills) skillRegistry.get(name)();
+  hero.charm = data.charm ?? -1;
+  hero.revived = !!data.revived;
+  hero.longest = data.longest ?? 0;
+  hero.dashCount = data.dashCount ?? 0;
+  hero.recharge = data.recharge ?? 0;
+  hero.saved = true;
+  hero.charge = data.charge;
+  hero.hp = hero.max;
+  nextWave();
+};
+
+function passage() {
+  cleared++;
+  score += 2000 + hero.hp * 100;
+  chime();
+  saveRun();
+  const next = region(chapter + 1);
+  dialog(
+    "passage",
+    "Босс повержен",
+    "<p>+3 ◆ · Всего " +
+      legacy.jade +
+      " ◆</p><p>" +
+      bossName() +
+      " · Победа записана.</p><p><b>Глава " +
+      (chapter + 2) +
+      " · " +
+      next.title +
+      "</b><br>" +
+      next.hint +
+      "</p><p>Все усиления и " +
+      score +
+      ' очков останутся с тобой.</p><div id="saveNotice" role="status"></div>',
+    [
+      [
+        "Идти дальше",
+        () => {
+          chapter++;
+          wave = 0;
+          hero.hp = hero.max;
+          nextWave();
+        },
+        "primary",
+      ],
+      [
+        checkpoint ? "Заменить сохранение и выйти" : "Сохранить и выйти",
+        suspendRun,
+      ],
+      ["Завершить с победой", () => finish(true)],
+    ],
+  );
+}
+const roster = [
+  {
+    name: "Ронин",
+    price: 0,
+    desc: "6 жизней. Круговые атаки и мощный рывок сквозь строй.",
+  },
+  {
+    name: "Ая",
+    price: 3,
+    desc: "4 жизни. Издалека выпускает сквозные сферы. Вблизи бьёт слабее.",
+  },
+  {
+    name: "Рэн",
+    price: 7,
+    desc: "5 жизней. Быстрый рывок поражает молнией до трёх целей в точке выхода. Короткая обычная атака.",
+  },
+];
+const paths = [
+  {
+    key: "siphon",
+    name: "Кровавый закат",
+    pair: ["Клятва крови", "Искра пепла"],
+    desc: "Гибель пяти горящих врагов возвращает одну жизнь. Один раз за волну.",
+  },
+  {
+    key: "blizzard",
+    name: "Буран",
+    pair: ["Иней", "Клинок ветра"],
+    desc: "Рывок через троих замедляет врагов на 3 секунды и усиливает следующий удар вблизи на 5.",
+  },
+  {
+    key: "sun",
+    name: "Солнечный круг",
+    pair: ["Дух огня", "Лунный серп"],
+    desc: "Каждый третий удар вызывает вторую волну с удвоенным радиусом.",
+  },
+  {
+    key: "storm",
+    name: "Полярная буря",
+    pair: ["Раскат грома", "Белая метель"],
+    desc: "Рывок уничтожает вражеские снаряды на пути и наносит +3 урона.",
+  },
+  {
+    key: "echo",
+    name: "Хор теней",
+    pair: ["Попутный ветер", "Тень ронина"],
+    desc: "Три тени летят веером. Каждая цель получает 3 урона только один раз за залп.",
+  },
+  {
+    key: "spring",
+    name: "Источник жизни",
+    pair: ["Сияние", "Второе дыхание"],
+    desc: "Первый взрыв искр за волну даёт щит на один удар.",
+  },
+];
+let legacy = {
+  jade: Math.min(
+    10,
+    Math.max(0, ...records.map((r) => r.wave - (r.win ? 0 : 1))),
+  ),
+  owned: [0],
+  chosen: 0,
+};
+let persistent = true;
+try {
+  const data = JSON.parse(localStorage.getItem("roninLegacy"));
+  if (
+    data &&
+    Number.isSafeInteger(data.jade) &&
+    Array.isArray(data.owned) &&
+    data.owned.includes(data.chosen) &&
+    Number.isInteger(data.chosen) &&
+    roster[data.chosen]
+  )
+    legacy = data;
+} catch {
+  persistent = false;
+}
+function saveLegacy() {
+  try {
+    localStorage.roninLegacy = JSON.stringify(legacy);
+  } catch {
+    persistent = false;
+  }
+  $("#pick").textContent = "Герои · " + roster[legacy.chosen].name;
+}
+saveLegacy();
+function paintPortrait(ctx, id, height, y) {
+  const img = $("#heroes");
+  if (id && img.naturalWidth) {
+    const w = (height * 500) / 367;
+    ctx.drawImage(img, id === 1 ? 0 : 600, 0, 500, 367, -w / 2, y, w, height);
+  } else if (atlas.naturalWidth) sprite(ctx, "hero", height, y);
+}
+function showRoster() {
+  dialog(
+    "roster",
+    "Герои",
+    '<p class="jade">Нефрит ◆ ' +
+      legacy.jade +
+      "</p><small>За волну +1 ◆, за босса +3 ◆. Открытые герои остаются у тебя.</small>" +
+      (persistent ? "" : "<p>Сохранение недоступно в этом браузере.</p>"),
+    roster
+      .map((r, i) => {
+        const owned = legacy.owned.includes(i);
+        const action =
+          legacy.chosen === i
+            ? "Выбран"
+            : owned
+              ? "Выбрать"
+              : "Открыть · " + r.price + " ◆";
+        return [
+          '<canvas width="170" height="130"></canvas><span><b>' +
+            r.name +
+            "</b><small>" +
+            r.desc +
+            "<br>Приём · " +
+            arts[i][0] +
+            ". " +
+            arts[i][1] +
+            "</small><strong>" +
+            action +
+            "</strong></span>",
+          () => {
+            if (!owned) {
+              if (legacy.jade < r.price) return;
+              legacy.jade -= r.price;
+              legacy.owned.push(i);
+              chime();
+            }
+            legacy.chosen = i;
+            saveLegacy();
+            showRoster();
+          },
+          "choice character",
+        ];
+      })
+      .concat([
+        ["Начать забег", start, "primary"],
+        ["Эволюции", () => showPaths(showRoster)],
+      ]),
+    home,
+  );
+  document.querySelectorAll(".character").forEach((btn, i) => {
+    btn.disabled = !legacy.owned.includes(i) && legacy.jade < roster[i].price;
+    btn.classList.toggle("selected", legacy.chosen === i);
+    const ctx = btn.querySelector("canvas").getContext("2d");
+    ctx.translate(85, 0);
+    paintPortrait(ctx, i, 124, 3);
+  });
+}
+$("#pick").onclick = showRoster;
+function showPaths(back, active = false) {
+  dialog(
+    "paths",
+    "Эволюции",
+    "<p>Собери оба усиления за один забег. Эффект включится автоматически.</p>" +
+      paths
+        .map(
+          (p) =>
+            '<div class="path"><b>' +
+            p.name +
+            (active && hero[p.key] ? " ✓" : "") +
+            "</b><p>" +
+            p.pair
+              .map((n) => (active && hero.skills.includes(n) ? "✓ " + n : n))
+              .join(" + ") +
+            "</p><small>" +
+            p.desc +
+            "</small></div>",
+        )
+        .join(""),
+    [["Назад", back]],
+    back,
+  );
+}
+function evolutionHint(name) {
+  const path = paths.find((p) => p.pair.includes(name));
+  if (!path) return "";
+  const partner = path.pair.find((n) => n !== name);
+  return (
+    '<small class="jade">' +
+    (hero.skills.includes(partner)
+      ? "★ 2/2 · Активировать «" + path.name + "»<br>" + path.desc
+      : "1/2 · Затем возьми «" + partner + "» → " + path.name) +
+    "</small>"
+  );
+}
+function evolve() {
+  for (const p of paths)
+    if (!hero[p.key] && p.pair.every((n) => hero.skills.includes(n))) {
+      hero[p.key] = true;
+      chime();
+      announce("★ Эволюция · " + p.name);
+    }
+}
+function classSkills(dt, rushing) {
+  const h = hero;
+  if (h.kind === 1 && (h.orb -= dt) <= 0) {
+    const target = foes
+      .filter((e) => e.hp > 0 && dist(h, e) < 380)
+      .sort((a, b) => dist(h, a) - dist(h, b))[0];
+    if (target) {
+      const a = aim(h, target);
+      shots.push({
+        x: h.x,
+        y: h.y,
+        vx: 650 * Math.cos(a),
+        vy: 650 * Math.sin(a),
+        hits: new Set(),
+        spirit: true,
+        power: h.power + 1,
+      });
+      h.orb = h.rate;
+    }
+  }
+  if (h.kind === 2 && rushing && h.dash <= 0) {
+    for (const e of foes
+      .filter((e) => e.hp > 0 && dist(h, e) < 200)
+      .sort((a, b) => dist(h, a) - dist(h, b))
+      .slice(0, 3)) {
+      effect("bolt", h.x, h.y, 0.23, { dx: e.x - h.x, dy: e.y - h.y });
+      hurt(e, h.thunder > 0 ? 8 : 4, 125);
+    }
+  }
+}
+
+function reward() {
+  if (hero.practice) return practiceResult(true);
+  legacy.jade += wave === 5 ? 3 : 1;
+  saveLegacy();
+  if (wave === 5) return passage();
+  hero.hp = wave === 4 ? hero.max : Math.min(hero.max, hero.hp + 1);
+  chime();
+  offerSkills(false);
+}
+function offerSkills(replace) {
+  const previous = replace ? choices : [];
+  choices = rollSkills(previous);
+  dialog(
+    "reward",
+    "Выбери усиление",
+    "<p>Волна " +
+      totalWave() +
+      " · +1 ◆ · Всего " +
+      legacy.jade +
+      " ◆</p>" +
+      (choices.some((u) => paths.some((p) => p.pair.includes(u[1])))
+        ? '<small class="evoHelp">Эволюция — бонус за два усиления в одном забеге. Карточка со звездой завершает пару.</small>'
+        : ""),
+    [
+      ...choices.map(([icon, name, desc, apply]) => [
+        "<i>" +
+          icon +
+          "</i><span>" +
+          rarityBadge(name) +
+          "<b>" +
+          name +
+          "</b><small>" +
+          desc +
+          "</small>" +
+          evolutionHint(name) +
+          "</span>",
+        () => {
+          hero.skills.push(name);
+          apply();
+          nextWave();
+        },
+        evolutionHint(name).includes("★") ? "choice awakened" : "choice",
+      ]),
+      ...(hero.rerolled === chapter
+        ? []
+        : [
+            [
+              "Другие варианты · раз за главу",
+              () => {
+                hero.rerolled = chapter;
+                offerSkills(true);
+              },
+              "reroll",
+            ],
+          ]),
+    ],
+  );
+}
+function saveRun() {
+  // Update the same record as the player progresses beyond each boss.
+  const firstSave = !hero.saved;
+  hero.saved = true;
+  const win = cleared > 0;
+  records = records.filter((r) => r.id !== runId);
+  records.push({
+    id: runId,
+    win,
+    score,
+    wave: totalWave(),
+    best,
+    time,
+    kills,
+    kind: hero.kind,
+    skills: hero.skills.slice(),
+  });
+  records.sort((a, b) => b.score - a.score);
+  records = records.slice(0, 8);
+  if (firstSave) {
+    stats.runs++;
+    if (win) stats.wins++;
+    if (win || wave === 5) stats.boss++;
+  }
+  try {
+    localStorage.ronin1 = JSON.stringify(records);
+    localStorage.roninStats = JSON.stringify(stats);
+  } catch {}
+}
+function finish(win, retired = false) {
+  if (hero.practice) return practiceResult(win, retired);
+  if (hero.day) return endDaily(win);
+  const reason = win
+    ? "Победа"
+    : retired
+      ? "Выход"
+      : impact?.cause || "Контакт";
+  logResult(reason);
+  if (!win) tone(165, 49, 1, 0.1);
+  const record = records.every((r) => r.id === runId || r.score < score);
+  saveRun();
+  dialog(
+    "result",
+    win ? "Рассвет спасён" : retired ? "Итоги забега" : "Ронин пал",
+    "<p>" +
+      roster[hero.kind].name +
+      " · Нефрит ◆ " +
+      legacy.jade +
+      "</p><p>" +
+      (record ? "Новый рекорд · " : "") +
+      "<b>" +
+      score +
+      " очков</b></p><p>Волна " +
+      totalWave() +
+      " · Боссы " +
+      cleared +
+      " · Время " +
+      fmt(time) +
+      "<br>Побеждено " +
+      kills +
+      " · Лучшая серия ×" +
+      best +
+      "<br>Рывки подряд ×" +
+      hero.longest +
+      " · " +
+      reason +
+      "</p><p>" +
+      skillList() +
+      "</p>",
+    [
+      ["Ещё забег", start, "primary"],
+      ["Выбрать героя", showRoster],
+      ["В меню", home],
+    ],
+  );
+}
+function resetRun(kind = legacy.chosen) {
+  audio();
+  runId = Date.now().toString(36) + Math.random().toString(36).slice(2);
+  chapter = cleared = time = wave = score = kills = best = serial = 0;
+  hero = {
+    kind,
+    charm: legacy.equipped ?? -1,
+    recharge: 0,
+    longest: 0,
+    dashCount: 0,
+    thunder: 0,
+    rings: 0,
+    phase: 0,
+    hp: [6, 4, 5][kind],
+    max: [6, 4, 5][kind],
+    range: [99, 68, 76][kind],
+    power: kind === 1 ? 1 : 2,
+    rate: 0.58,
+    cool: kind === 2 ? 1.55 : 2.1,
+    force: 5,
+    nova: 10,
+    need: 10,
+    magnet: 125,
+    charge: 0,
+    skills: [],
+    face: 1,
+  };
+}
+function start() {
+  resetRun();
+  nextWave();
+}
+$("#start").onclick = start;
+function duration() {
+  if (hero.day) return 75;
+  return [0, 18, 24, 28, 30, Infinity][wave];
+}
+function nextWave() {
+  wave++;
+  formation = 0;
+  hero.rings = hero.thunder = 0;
+  resetEvents();
+  evolve();
+  hazards = [];
+  strikeIn = 2.2;
+  hero.shield = !!hero.ward;
+  remaining = duration();
+  spawnIn = 0.85;
+  foes = [];
+  shots = [];
+  fx = [];
+  drops = [];
+  shake = freeze = combo = comboTime = 0;
+  banner = 1.6;
+  Object.assign(hero, {
+    x: W / 2,
+    y: H / 2,
+    dx: 1,
+    dy: 0,
+    dash: 0,
+    cd: 0,
+    inv: 1,
+    attack: 0,
+    walk: 0,
+    slow: 0,
+    healed: false,
+    chain: 0,
+    chainUntil: -1,
+    maskUsed: false,
+    burnKills: 0,
+    charged: false,
+    orb: 0,
+    swings: 0,
+    springUsed: false,
+  });
+  resume();
+  tone(130, 46, 0.55, 0.18);
+  if (wave === 5) {
+    spawn("lord", W / 2, 145);
+    announce(encounters[encounter()][2]);
+  } else
+    for (let i = 0; i < 4 + wave; i++) {
+      const a = (i * TAU) / (4 + wave);
+      spawn(
+        "wisp",
+        W / 2 + Math.cos(a) * Math.min(310, W * 0.39),
+        H / 2 + Math.sin(a) * H * 0.32,
+      );
+    }
+}
+function movement() {
+  let x =
+      +keys.has("KeyD") +
+      keys.has("ArrowRight") -
+      keys.has("KeyA") -
+      keys.has("ArrowLeft"),
+    y =
+      +keys.has("KeyS") +
+      keys.has("ArrowDown") -
+      keys.has("KeyW") -
+      keys.has("ArrowUp");
+  if (stick) {
+    x = stick.dx;
+    y = stick.dy;
+    if (Math.hypot(x, y) < 6) x = y = 0;
+  }
+  const l = Math.hypot(x, y) || 1;
+  return [x / l, y / l];
+}
+function dash(a) {
+  const h = hero;
+  if (mode !== "run" || h.cd > 0 || h.dash > 0) return;
+  let [x, y] = movement();
+  if (a !== undefined) {
+    x = Math.cos(a);
+    y = Math.sin(a);
+  }
+  if (!x && !y) {
+    x = h.dx;
+    y = h.dy;
+  }
+  Object.assign(h, {
+    dx: x,
+    dy: y,
+    cd: h.thunder > 0 ? 0.65 : h.cool,
+    dashDuration: h.thunder > 0 ? 0.65 : h.cool,
+    dash: 0.165,
+    inv: Math.max(h.inv, 0.48),
+    hits: new Set(),
+  });
+  h.dashCount++;
+  if (h.hourglass && h.dashCount % 3 === 0) {
+    h.cd = 0;
+    label(h.x, h.y - 55, "Часы · ещё рывок");
+  }
+  if (h.snow || h.frost) h.slow = Math.max(h.slow, h.snow ? 2 : 1);
+  tone(820, 55, 0.23, 0.09, "triangle");
+}
+addEventListener("keydown", (e) => {
+  if (e.repeat) return;
+  if (e.code === "Escape") {
+    if (mode === "layout") endLayout();
+    else if (mode === "run") pause();
+    else if (mode === "pause") resume();
+    else if (mode === "guide" || mode === "paths") $("#panel .close").click();
+    else if (
+      [
+        "rules",
+        "scores",
+        "result",
+        "roster",
+        "daily",
+        "workshop",
+        "dojo",
+        "profile",
+      ].includes(mode)
+    )
+      home();
+  }
+  if (mode === "run") {
+    keys.add(e.code);
+    if (e.code === "KeyE") technique();
+    if (e.code === "Space") {
+      e.preventDefault();
+      dash();
+    }
+  }
+});
+addEventListener("keyup", (e) => keys.delete(e.code));
+field.onpointerdown = (e) => {
+  if (mode !== "run") return;
+  const { x, y } = gamePoint(e);
+  if (e.pointerType === "mouse") {
+    dash(Math.atan2(y / S - hero.y, x / S - hero.x));
+    return;
+  }
+  if (stick) return;
+  touch = true;
+  $("#technique").hidden = $("#boost").hidden = false;
+  field.setPointerCapture(e.pointerId);
+  stick = { id: e.pointerId, x, y, dx: 0, dy: 0 };
+};
+field.onpointermove = (e) => {
+  if (stick?.id === e.pointerId) {
+    const { x, y } = gamePoint(e);
+    stick.dx = x - stick.x;
+    stick.dy = y - stick.y;
+  }
+};
+field.onlostpointercapture =
+  field.onpointercancel =
+  field.onpointerup =
+    (e) => {
+      if (stick?.id === e.pointerId) stick = null;
+    };
+const boost = $("#boost");
+let layout;
+try {
+  layout = JSON.parse(localStorage.roninButton);
+} catch {}
+function positionButton() {
+  const pos = layout?.wide;
+  const x = Number.isFinite(pos?.x) ? pos.x * viewWidth : viewWidth - 68;
+  const y = Number.isFinite(pos?.y) ? pos.y * viewHeight : viewHeight * 0.71;
+  boost.style.left = clamp(x, 48, viewWidth - 48) - 42 + "px";
+  boost.style.top =
+    clamp(y, Math.min(126, viewHeight * 0.45), viewHeight - 49) - 42 + "px";
+  if (typeof placeArt === "function") placeArt();
+}
+positionButton();
+
+function editButton() {
+  change("layout");
+  $("#overlay").hidden = true;
+  $("#arrange").hidden = boost.hidden = false;
+  document.body.classList.add("arranging");
+}
+function endLayout() {
+  if (mode !== "layout") return;
+  document.body.classList.remove("arranging");
+  $("#arrange").hidden = true;
+  try {
+    localStorage.roninButton = JSON.stringify(layout);
+  } catch {}
+  resume();
+  pause();
+}
+$("#done").onclick = endLayout;
+$("#done").onpointerup = (e) => {
+  if (e.pointerType === "touch") {
+    e.preventDefault();
+    endLayout();
+  }
+};
+$("#defaultPos").onclick = () => {
+  layout = {};
+  positionButton();
+};
+boost.onpointerup = boost.onpointermove = (e) => {
+  if (mode !== "layout" || !boost.hasPointerCapture(e.pointerId)) return;
+  const { x, y } = gamePoint(e);
+  layout = { wide: { x: x / viewWidth, y: y / viewHeight } };
+  positionButton();
+};
+$("#boost").onpointerdown = (e) => {
+  if (mode === "layout") {
+    boost.setPointerCapture(e.pointerId);
+    return;
+  }
+
+  e.preventDefault();
+  dash();
+};
+field.oncontextmenu = (e) => e.preventDefault();
+const specialists = ["guard", "lantern", "caller"];
+const tips = {
+  guard: "Страж блокирует удары · Рывок в щит",
+  lantern: "Фонарь взорвётся · Выйди из круга",
+  caller: "Жрица зовёт духов · Атакуй её первой",
+};
+const guideText = {
+  guard: [
+    "Страж",
+    "Синий щит блокирует обычные атаки. Пройди сквозь Стража рывком или подведи под взрыв Фонаря.",
+  ],
+  lantern: [
+    "Фонарь",
+    "Останавливается рядом с тобой. Когда кольцо сожмётся, взрыв заденет всех внутри, включая врагов.",
+  ],
+  caller: [
+    "Жрица",
+    "Когда зелёное кольцо заполнится, появятся два духа. Догони Жрицу и победи её до следующего призыва.",
+  ],
+};
+function guide(back) {
+  dialog(
+    "guide",
+    "Враги",
+    specialists
+      .map(
+        (type) =>
+          '<div class="guide"><canvas width="96" height="96"></canvas><p><b>' +
+          guideText[type][0] +
+          "</b><br>" +
+          guideText[type][1] +
+          "</p></div>",
+      )
+      .join(""),
+    [["Назад", back]],
+    back,
+  );
+  document.querySelectorAll(".guide canvas").forEach((el, i) =>
+    paintEnemy(el.getContext("2d"), {
+      type: specialists[i],
+      x: 48,
+      y: 48,
+      r: 26,
+      armored: true,
+      id: i,
+      wait: 1,
+    }),
+  );
+}
+let eventIn, eventIndex, seals, fox, notice, noticeTime;
+function announce(msg) {
+  notice = msg;
+  noticeTime = 3;
+}
+// The gate spans the short side. Preview the safe lane before it moves.
+let gate, gateIn;
+// The corridor repels nearby pursuers until the wall has passed the hero.
+function tailwind() {
+  if (!gate) return false;
+  const { x, gap } = gateGeometry();
+  const along = gate.vertical ? hero.x : hero.y;
+  const across = gate.vertical ? hero.y : hero.x;
+  return (
+    Math.abs(across - gap) <= 68 &&
+    (gate.reverse ? x - along : along - x) >= -32
+  );
+}
+function repel(e) {
+  if (!tailwind() || dist(e, hero) > e.r + 74 || e.type === "lord" || e.fuse)
+    return;
+  const a = aim(hero, e);
+  e.rush = 0;
+  e.kx = Math.cos(a) * 480;
+  e.ky = Math.sin(a) * 480;
+  const radius = e.r + 78;
+  e.x = hero.x + radius * Math.cos(a);
+  e.y = hero.y + radius * Math.sin(a);
+}
+
+function advanceGate(dt) {
+  if (hero.day ? time < 50 : totalWave() < 17 || wave === 5) return;
+  if (!gate) {
+    gateIn -= dt;
+    if (gateIn > 0 || remaining < 4) return;
+    const vertical = W >= H;
+    const span = vertical ? H : W;
+    const reverse = Math.random() < 0.5;
+    gate = {
+      vertical,
+      reverse,
+      gap: rnd(vertical ? 175 : 105, span - 105) / span,
+      progress: 0,
+      warning: 1.55,
+      hit: false,
+    };
+    tone(270, 540, 0.4, 0.06);
+    announce("Зелёный путь отталкивает врагов");
+    return;
+  }
+  if (gate.warning > 0) {
+    gate.warning -= dt;
+    return;
+  }
+  gate.progress += dt / 3.2;
+  const { x, y, gap } = gateGeometry();
+  const along = gate.vertical ? hero.x : hero.y;
+  const across = gate.vertical ? hero.y : hero.x;
+  if (!gate.hit && Math.abs(along - x) < 23 && Math.abs(across - gap) > 68) {
+    gate.hit = true;
+    damage("Стена");
+  }
+  if (gate.progress > 1) {
+    gate = null;
+    gateIn = 3;
+  }
+}
+function gateGeometry() {
+  const span = gate.vertical ? H : W;
+  return {
+    x:
+      (gate.reverse ? 1 - gate.progress : gate.progress) *
+      (gate.vertical ? W : H),
+    y: span,
+    gap: gate.gap * span,
+  };
+}
+function paintGate() {
+  if (!gate) return;
+  const { x, y, gap } = gateGeometry();
+  c.save();
+  if (!gate.vertical) c.transform(0, 1, 1, 0, 0, 0);
+  const start = gate.reverse ? -1 : 1;
+  if (gate.warning > 0 || gate.progress < 1) {
+    c.fillStyle = "#13997335";
+    const begin = gate.reverse ? 0 : x - 32;
+    const end = gate.reverse ? x + 32 : gate.vertical ? W : H;
+    c.fillRect(begin, gap - 68, end - begin, 136);
+    for (const s of [-1, 1])
+      line(c, "#006a55", 4, begin, gap + s * 68, end, gap + s * 68);
+  }
+  for (const [a, b] of [
+    [0, gap - 80],
+    [gap + 80, y],
+  ]) {
+    line(c, "#39062f", 20, x, a, x, b);
+    line(c, "#f52875", 11, x, a, x, b);
+    line(c, "#fff7dd", 3, x, a, x, b);
+    for (let j = a + 23; j < b; j += 50)
+      line(
+        c,
+        "#710736",
+        5,
+        x + 15 * start,
+        j - 9,
+        x + 26 * start,
+        j,
+        x + 15 * start,
+        j + 9,
+      );
+  }
+  for (const s of [-1, 1]) {
+    oval(c, "#063c37", x, gap + s * 80, 14);
+    oval(c, "#6cffdd", x, gap + s * 80, 9);
+  }
+  c.restore();
+}
+
+let hunt, impact, streak;
+function updateHunt(dt, rushing) {
+  if (!hunt) return;
+  hunt.age += dt;
+  if (hunt.age < 5) return;
+  if (!hunt.active) {
+    hunt.active = true;
+    if (!hunt.caught) announce("Пройди рывком сквозь золотой огонь!");
+  }
+  const angle = hunt.age * 0.93 + (hunt.offset || 0);
+  hunt.x = W / 2 + Math.min(310, W * 0.34) * Math.cos(angle);
+  hunt.y = H / 2 + Math.min(250, H * 0.31) * Math.sin(2 * angle);
+  if (!rushing || dist(hero, hunt) > 58) return;
+  burst(hunt.x, hunt.y, "#ffc533", 24);
+  hero.cd = 0;
+  score += 500;
+  chime();
+  if (++hunt.caught === 3) {
+    hero.hp = Math.min(hero.max, hero.hp + 1);
+    announce("Охота завершена · +1500 очков и лечение");
+    hunt = null;
+  } else {
+    announce("Огонь " + hunt.caught + "/3 · +500 очков");
+    hunt.offset = rnd(1, 5);
+    hunt.active = false;
+    hunt.age = 4;
+  }
+}
+function drawHunt() {
+  if (!hunt?.active) return;
+  const { x, y } = hunt;
+  c.save();
+  c.translate(x, y);
+  c.shadowColor = "#ffba11";
+  c.shadowBlur = 14;
+  ring(0, 0, 32, "#542102", 6);
+  ring(0, 0, 32, "#ffe673", 3);
+  poly(
+    c,
+    "#a53c07",
+    [-17, 5, -11, -19, -6, -9, 4, -33, 17, -1, 15, 12, 0, 22, -14, 14],
+  );
+  poly(c, "#ffdf40", [-13, 4, -10, -10, -4, -4, 4, -23, 14, 4, 0, 19, -9, 13]);
+  oval(c, white, 0, 6, 6, 9);
+  c.shadowBlur = 0;
+  panelBox(-26, 35, 52, 22, ink);
+  text(hunt.caught + "/3", 0, 46, 16, "#ffdf40");
+  c.restore();
+}
+function hitBorder() {
+  const h = hero;
+  const hit = impact?.until > time;
+  const critical = h.hp <= 2;
+  if (hit || critical) {
+    c.save();
+    const pulse = hit && !impact.blocked;
+    c.globalAlpha = pulse
+      ? Math.min(0.8, (impact.until - time) * 0.95)
+      : 0.23 + 0.09 * Math.sin(time * 6);
+    const color = hit && impact.blocked ? "#0acdc4" : "#ec1222";
+    for (const [x, y] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]) {
+      const a = x < 0 ? W : 0,
+        b = y < 0 ? H : 0;
+      const edge = c.createLinearGradient(a, b, a + x * 78, b + y * 78);
+      edge.addColorStop(0, color);
+      edge.addColorStop(1, color + "00");
+      c.fillStyle = edge;
+      c.fillRect(0, 0, W, H);
+    }
+    c.restore();
+  }
+}
+function healthFeedback() {
+  const h = hero,
+    hit = impact?.until > time,
+    critical = h.hp <= 2;
+  if (hit) {
+    const x = clamp(h.x, 100, W - 100),
+      y = h.y < 215 ? h.y + 96 : h.y - 125;
+    const color = impact.blocked ? "#006a65" : "#a30f1b";
+    panelBox(x - 96, y - 18, 192, 36, color);
+    text(
+      impact.blocked ? "Щит спас" : "−1 ♥  " + impact.cause,
+      x,
+      y,
+      18,
+      "white",
+    );
+    ring(h.x, h.y, 48, color, 4);
+  }
+  if (hit || critical) {
+    const x = clamp(h.x, 46, W - 46),
+      y = h.y > H - 85 ? h.y - 87 : h.y + 68;
+    meter(x - 40, y, 80, 10, h.hp / h.max, "#ff423b");
+  }
+  if (!hit && streak?.until > time) {
+    const x = W / 2,
+      y = H * 0.21;
+    panelBox(x - 97, y - 19, 194, 38, "#321c10ec");
+    text("Разгром ×" + streak.n, x, y, 23, "#ffda67");
+  }
+}
+
+function resetEvents() {
+  impact = streak = null;
+  hunt =
+    totalWave() >= 23 && wave !== 5
+      ? { age: 0, caught: 0, active: false }
+      : null;
+  gate = null;
+  gateIn = 5.5;
+  eventIn = 2;
+  eventIndex = 0;
+  noticeTime = 0;
+  fox = null;
+  seals = [];
+  if (wave === 5) return;
+  const offset = rnd(0, TAU);
+  const goal = hero.charm === 3 ? 2 : 3;
+  for (let i = 0; i < goal; i++) {
+    const a = offset + (i * TAU) / goal;
+    seals.push({
+      x: W / 2 + Math.cos(a) * Math.min(W * 0.35, 330),
+      y: H / 2 + Math.sin(a) * Math.min(H * 0.31, 280),
+    });
+  }
+}
+function events(dt) {
+  noticeTime -= dt;
+  if (wave === 5) return;
+  if ((eventIn -= dt) <= 0 && remaining > 4) {
+    const type =
+      specialists[
+        eventIndex === 0 ? (totalWave() - 1) % 3 : Math.floor(rnd(0, 3))
+      ];
+    if (!foes.some((e) => e.type === type)) {
+      const a = aim(hero, { x: W / 2, y: H / 2 }) + rnd(-0.65, 0.65);
+      const x = clamp(hero.x + 300 * Math.cos(a), 40, W - 40),
+        y = clamp(hero.y + 300 * Math.sin(a), 130, H - 50);
+      spawn(type, x, y);
+      burst(x, y, "#6b352e", 14);
+      foes.at(-1).intro = 3;
+      announce(tips[type]);
+    }
+    eventIndex++;
+    eventIn = rnd(6, 9);
+  }
+  for (let i = seals.length - 1; i >= 0; i--) {
+    if (dist(hero, seals[i]) > 41) continue;
+    seals.splice(i, 1);
+    burst(hero.x, hero.y, "#cc8309");
+    tone(480 + 120 * (3 - seals.length), 900, 0.28);
+    if (seals.length)
+      label(
+        hero.x,
+        hero.y - 50,
+        "Печати " +
+          ((hero.charm === 3 ? 2 : 3) - seals.length) +
+          "/" +
+          (hero.charm === 3 ? 2 : 3) +
+          "",
+        ink,
+      );
+    else {
+      fox = { x: hero.x, y: hero.y, wait: 0 };
+      score += 300;
+      chime();
+      announce("Кицунэ с тобой до конца волны! +300");
+    }
+  }
+  if (fox) {
+    fox.x = hero.x + Math.cos(time * 3) * 68;
+    fox.y = hero.y + Math.sin(time * 3) * 68;
+    if ((fox.wait -= dt) <= 0 && foes.length) {
+      const target = foes.reduce((a, b) =>
+        dist(fox, a) < dist(fox, b) ? a : b,
+      );
+      const angle = aim(fox, target);
+      shots.push({
+        x: fox.x,
+        y: fox.y,
+        vx: 650 * Math.cos(angle),
+        vy: 650 * Math.sin(angle),
+        hits: new Set(),
+        gold: true,
+      });
+      fox.wait = 0.65;
+    }
+  }
+}
+function specialMove(e, dt, d, a) {
+  if (e.type === "lantern") {
+    if (d < 155 && !e.fuse) e.fuse = 1.15;
+    if (!e.fuse) return false;
+    e.fuse -= dt;
+    if (e.fuse <= 0) {
+      if (d < 185) damage("Фонарь");
+      effect("nova", e.x, e.y, 0.4, { r: 185 });
+      tone(160, 34, 0.42, 0.14);
+      for (const other of foes)
+        if (dist(e, other) < 185 + other.r)
+          hurt(other, other === e ? e.hp : 12, 340, true);
+    }
+    return true;
+  }
+  if (e.type !== "caller") return false;
+  if (e.wait <= 0) {
+    if (foes.length < 60) {
+      for (const side of [-1, 1]) spawn("wisp", e.x + side * 35, e.y);
+      burst(e.x, e.y, "#11796e");
+    }
+    e.wait = 3.4;
+  }
+  const v = clamp((d - 220) * 2, -50, 95);
+  e.x = clamp(e.x + Math.cos(a) * dt * v, 25, W - 25);
+  e.y = clamp(e.y + Math.sin(a) * dt * v, 110, H - 25);
+  return true;
+}
+function paintEvents() {
+  for (const p of seals) {
+    const y = p.y + 4 * Math.sin(time * 4);
+    oval(c, "#ffca4259", p.x, y, 33);
+    ring(p.x, y, 23, "#8c4d08", 2);
+    poly(c, "#813e08", [p.x, y - 22, p.x + 16, y, p.x, y + 22, p.x - 16, y]);
+    poly(c, "#ffc02d", [p.x, y - 17, p.x + 12, y, p.x, y + 17, p.x - 12, y]);
+    oval(c, white, p.x, y, 5);
+  }
+  for (const e of foes)
+    if (e.fuse > 0) {
+      oval(c, "#e44a192c", e.x, e.y, 185);
+      ring(e.x, e.y, 185, white, 9);
+      ring(e.x, e.y, 185, red, 5);
+      ring(e.x, e.y, (185 * e.fuse) / 1.15, red, 4);
+    }
+  if (fox) {
+    c.save();
+    c.translate(fox.x, fox.y);
+    oval(c, "#ffab20aa", 0, 0, 23);
+    poly(
+      c,
+      "#9f3f0b",
+      [-19, -23, -5, -12, 5, -12, 19, -23, 15, 6, 0, 18, -15, 6],
+    );
+    poly(c, white, [-16, -17, -5, -7, 5, -7, 16, -17, 12, 5, 0, 15, -12, 5]);
+    for (const s of [-1, 1]) line(c, ink, 3, s * 10, -1, s * 3, 3);
+    oval(c, red, 0, 9, 2.5);
+    c.restore();
+  }
+}
+function specialArt(c, e) {
+  const ring = (...args) => drawRing(c, ...args);
+  if (e.type === "guard" && e.armored) {
+    ring(0, 0, 23, "#13304b", 5);
+    ring(0, 0, 23, "#59d6ff", 3);
+    poly(c, "#206391", [-12, 3, 12, 3, 9, 15, 0, 22, -9, 15]);
+    line(c, white, 2, -6, 9, 0, 14, 6, 9);
+  }
+  if (e.type === "caller") {
+    ring(0, 0, 25, "#075951", 4);
+    ring(
+      0,
+      0,
+      25,
+      "#49edc3",
+      3,
+      -Math.PI / 2,
+      TAU * clamp(1 - e.wait / 3.4, 0, 1),
+    );
+    poly(c, "#087368", [-22, -10, -11, -22, 11, -22, 22, -10]);
+    oval(c, white, 0, -17, 4);
+  }
+  if (e.type === "lantern") {
+    oval(
+      c,
+      e.fuse && Math.sin(time * 32) > 0 ? white : "#ff790c",
+      0,
+      0,
+      17,
+      20,
+    );
+    for (const y of [-18, -11, 11, 18]) line(c, ink, 3, -12, y, 12, y);
+    for (const s of [-1, 1]) line(c, ink, 5, s * 11, -5, s * 3, 1);
+    line(c, red, 4, 0, 20, 0, 28);
+  }
+}
+
+const types = {
+  guard: [22, 5, 84, 55],
+  lantern: [19, 5, 135, 45],
+  caller: [21, 6, 60, 65],
+  wisp: [16, 2, 68, 10],
+  brute: [25, 8, 50, 35],
+  hunter: [17, 4, 91, 25],
+  monk: [18, 4, 62, 30],
+  lord: [43, 115, 61, 1000],
+};
+function spawn(type, x, y) {
+  const [r, baseHP, v, points] = types[type],
+    id = ++serial;
+  const hp =
+    baseHP + chapter * (type === "lord" ? 65 : type === "wisp" ? 0 : 2);
+  if (x === undefined) {
+    const side = Math.floor(rnd(0, 4));
+    x = rnd(15, W - 15);
+    y = rnd(85, H - 15);
+    if (side < 2) x = side ? W + r : -r;
+    else y = side === 2 ? -r : H + r;
+    if (Math.hypot(x - hero.x, y - hero.y) < 245) {
+      x = W - x;
+      y = H - y;
+    }
+  }
+  foes.push({
+    id,
+    type,
+    x,
+    y,
+    r,
+    hp,
+    max: hp,
+    armored: type === "guard",
+    v: v + (wave - 1) * 6 + Math.min(chapter * 9, 70),
+    points,
+    flash: 0,
+    wait: rnd(1, 2),
+    warn: 0,
+    rush: 0,
+    kx: 0,
+    ky: 0,
+  });
+}
+function effect(kind, x, y, life, props = {}) {
+  fx.push({ kind, x, y, life, total: life, ...props });
+}
+function burst(x, y, color, n = 8) {
+  for (let i = 0; i < n; i++) {
+    const a = rnd(0, TAU),
+      v = rnd(45, 235);
+    effect("dot", x, y, rnd(0.15, 0.43), {
+      color,
+      vx: v * Math.cos(a),
+      vy: v * Math.sin(a),
+      r: rnd(2, 6),
+    });
+  }
+}
+function label(x, y, msg, color = red) {
+  effect("text", x, y, 0.85, { msg, color });
+}
+function hurt(e, power, push, pierce = false, drop = true) {
+  if (e.hp <= 0) return;
+  if (e.armored) {
+    if (!pierce) {
+      e.flash = 0.12;
+      return;
+    }
+    e.armored = false;
+    burst(e.x, e.y, "#196ead");
+  }
+  e.hp -= power;
+  e.flash = 0.13;
+  const a = aim(hero, e);
+  if (e.type !== "lord") {
+    e.kx = push * Math.cos(a);
+    e.ky = push * Math.sin(a);
+  }
+  if (e.hp > 0) {
+    burst(e.x, e.y, red, 4);
+    return;
+  }
+  burst(e.x, e.y, ink);
+  kills++;
+  if (
+    hero.siphon &&
+    e.burn > 0 &&
+    ++hero.burnKills === 5 &&
+    hero.hp < hero.max
+  ) {
+    hero.hp++;
+    label(hero.x, hero.y - 56, "Закат · +1 жизнь");
+  }
+  if (!streak || time - streak.start > 0.26)
+    streak = { start: time, n: 0, until: 0 };
+  if (++streak.n >= 3) {
+    streak.until = time + 0.85;
+    if (streak.n === 3) {
+      tone(185, 48, 0.25, 0.13, "triangle");
+      tone(494, 740, 0.2, 0.055, "sine", 0.07);
+      freeze = Math.max(freeze, 0.055);
+      shake = Math.max(shake, 5);
+    }
+    burst(e.x, e.y, "#ffbe29", 7);
+  }
+  combo++;
+  comboTime = 2.6;
+  best = Math.max(best, combo);
+  if (wave !== 5 || e.type === "lord")
+    score += e.points * Math.min(5, Math.ceil(combo / 5));
+  if (drop && e.type !== "lord") drops.push({ x: e.x, y: e.y, life: 11 });
+  if (combo % 10 === 0) {
+    const rank = Math.min(5, combo / 10);
+    label(hero.x, hero.y - 82, "Серия ×" + combo);
+    tone(294 * rank, 440 * rank, 0.21, 0.045, "triangle");
+    burst(hero.x, hero.y, "#ffbc17", 12);
+    freeze = Math.max(freeze, 0.045);
+  }
+}
+function damage(cause = "Контакт") {
+  if (hero.inv > 0 || hero.hp <= 0) return;
+  impact = { cause, blocked: hero.shield, until: time + 0.88 };
+  if (hero.shield) {
+    tone(650, 330, 0.3);
+    hero.shield = false;
+    hero.inv = 1.15;
+    burst(hero.x, hero.y, "#238387", 14);
+    return;
+  }
+  if (hero.hp === 1 && hero.charm === 2 && !hero.revived) {
+    hero.revived = true;
+    hero.inv = 2;
+    hero.hp = 2;
+    impact = null;
+    chime();
+    announce("Феникс · Вторая жизнь");
+    return;
+  }
+  hero.hp--;
+  if (hero.mask && !hero.maskUsed && hero.hp > 0) {
+    hero.maskUsed = true;
+    hero.shield = true;
+  }
+  hero.inv = 1.15;
+  shake = 9;
+  combo = comboTime = 0;
+  burst(hero.x, hero.y, red, 16);
+  tone(175, 40, 0.34, 0.15, "triangle");
+}
+function volley(e, n, speed) {
+  const a = aim(e, hero);
+  for (let i = 0; i < n; i++) {
+    const b = a + (i * TAU) / n;
+    shots.push({
+      x: e.x,
+      y: e.y,
+      vx: Math.cos(b) * speed,
+      vy: Math.sin(b) * speed,
+    });
+  }
+  tone(520, 175, 0.22, 0.025);
+}
+function eclipse() {
+  return wave === 5 && encounter() === 3;
+}
+function bossName() {
+  return encounters[encounter()][0];
+}
+function moveEclipse(e, dt) {
+  const second = e.hp <= e.max / 2;
+  if (second && !e.second) {
+    e.second = true;
+    e.wait = 1.6;
+    e.pulse = null;
+    announce("Теперь кольцо сжимается!");
+  }
+  if (e.pulse) {
+    const p = e.pulse;
+    p.r += (second ? -1 : 1) * dt * 245;
+    if (Math.abs(dist(hero, p) - p.r) < 19) damage("Кольцо");
+    if (p.r <= 0 || p.r >= p.limit) e.pulse = null;
+  } else if (e.wait <= 0) {
+    const limit = Math.hypot(W, H) * 0.57;
+    e.pulse = { x: e.x, y: e.y, r: second ? limit : 1, limit };
+    e.wait = limit / 245 + 3;
+    tone(144, 510, 0.42, 0.07);
+  } else if (e.wait < 1.2) {
+    e.telegraph = true;
+  } else {
+    const a = aim(e, hero);
+    e.x += Math.cos(a) * dt * 86;
+    e.y += Math.sin(a) * dt * 86;
+  }
+  if (e.pulse) e.telegraph = false;
+  if (dist(e, hero) < e.r + 12) damage();
+}
+function drawEclipse(e) {
+  if (e.telegraph) ring(e.x, e.y, 66 + 8 * Math.sin(time * 16), "#772284", 5);
+  if (!e.pulse) return;
+  const { x, y, r } = e.pulse;
+  ring(x, y, r, "#64216799", 22);
+  ring(x, y, r, "#60195e", 10);
+  ring(x, y, r, "#ffbcfc", 4);
+}
+
+function moveEnemy(e, dt) {
+  const h = hero,
+    d = dist(e, h),
+    a = aim(e, h),
+    boss = e.type === "lord",
+    mage = e.type === "monk";
+  e.flash -= dt;
+  e.wait -= dt;
+  if (e.intro > 0) e.intro -= dt;
+  if (boss && eclipse()) return moveEclipse(e, dt);
+  if (boss && wave === 5 && spiritCell() >= 0) return moveSpirit(e, dt);
+  repel(e);
+  if (specialMove(e, dt, dist(e, h), a)) return;
+  if (e.warn > 0) {
+    e.warn -= dt;
+    if (e.warn <= 0) {
+      if (mage) volley(e, 1, 206);
+      else {
+        e.rush = 0.42;
+        if (boss) volley(e, e.hp < e.max / 2 ? 15 : 10, 145);
+      }
+      e.wait = boss ? 2.45 : 3;
+    }
+  } else if (e.rush > 0) {
+    e.rush -= dt;
+    e.x += Math.cos(e.a) * 680 * dt;
+    e.y += Math.sin(e.a) * 680 * dt;
+    e.x = clamp(e.x, e.r, W - e.r);
+    e.y = clamp(e.y, 75 + e.r, H - e.r);
+  } else if ((boss || mage || e.type === "hunter") && e.wait <= 0 && d < 500) {
+    e.a = a;
+    e.warn = boss ? 0.85 : 0.72;
+  } else {
+    const v = e.v * (mage && d < 330 ? (d < 240 ? -0.55 : 0) : 1);
+    e.x += Math.cos(a) * v * dt;
+    e.y += Math.sin(a) * v * dt;
+    if (mage && d < 330) {
+      e.x = clamp(e.x, 18, W - 18);
+      e.y = clamp(e.y, 82, H - 18);
+    }
+  }
+  e.x += e.kx * dt;
+  e.y += e.ky * dt;
+  e.kx *= 1 - 9 * dt;
+  e.ky *= 1 - 9 * dt;
+  if (dist(e, h) < e.r + 12) damage();
+}
+function gainSparks(count) {
+  const h = hero;
+  h.charge += count;
+  tone(520 + h.charge * 44, 740, 0.11, 0.015);
+  if (h.charge >= h.need) {
+    h.charge -= h.need;
+    if (h.spring && !h.springUsed) {
+      h.shield = true;
+      h.springUsed = true;
+    }
+    shake = 7;
+    freeze = 0.045;
+    tone(250, 40, 0.48, 0.19);
+    effect("nova", h.x, h.y, 0.46, { r: 260 });
+    burst(h.x, h.y, red, 30);
+    for (const e of foes)
+      if (dist(e, h) < 260 + e.r) hurt(e, h.nova, 530, false, false);
+    shots = shots.filter((s) => s.hits || dist(s, h) > 260);
+  }
+}
+function updateStrikes(dt) {
+  const ice = hero.day || chapter % 2 === 1;
+  strikeIn -= dt;
+  if (strikeIn <= 0) {
+    const boss = wave === 5;
+    const count = ice ? (boss ? 5 : 3) : boss ? 2 : 1;
+    const angle = rnd(0, TAU);
+    for (let i = 0; i < count; i++) {
+      const offset = ice ? (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 126 : i * 190;
+      const windup = 1.1 + i * 0.09;
+      hazards.push({
+        x: hero.x + offset * Math.cos(angle),
+        y: hero.y + offset * Math.sin(angle),
+        r: ice ? 77 : 62,
+        left: windup,
+        windup,
+      });
+    }
+    strikeIn = (boss ? 3.5 : 5.1) - Math.min(1.3, chapter * 0.13);
+    tone(294, 587, 0.35, 0.035);
+  }
+  for (const z of hazards) {
+    z.left -= dt;
+    if (z.left > 0) continue;
+    if (dist(z, hero) < z.r) damage("Стихия");
+    burst(z.x, z.y, region().color, 24);
+    if (!ice) volley(z, 8, 138);
+    tone(140, 46, 0.24, 0.055);
+  }
+  hazards = hazards.filter((z) => z.left > 0);
+}
+function paintStrikes() {
+  const ice = hero.day || chapter % 2 === 1;
+  c.fillStyle = ice ? "#c3edf912" : "#ff793510";
+  c.fillRect(-6, -6, W + 12, H + 12);
+  for (let i = 0; i < 60; i++) {
+    const x = (i * 371 + 20 * Math.sin(i + time)) % W;
+    const y = (i * 71 + time * (42 + (i % 5) * 11)) % H;
+    oval(c, ice ? "#ffffffca" : "#ce320d88", x, ice ? y : H - y, (i % 3) + 1);
+  }
+  for (const z of hazards) {
+    const color = region().color;
+    oval(c, color + "66", z.x, z.y, z.r);
+    ring(z.x, z.y, z.r, "#fff9de", 8);
+    ring(z.x, z.y, z.r, color, 3);
+    ring(z.x, z.y, (z.r * z.left) / z.windup, color, 4);
+    oval(c, color, z.x, z.y, 19);
+    text("!", z.x, z.y, 28, white);
+  }
+}
+
+function step(dt) {
+  if (freeze > 0) {
+    freeze -= dt;
+    return;
+  }
+  time += dt;
+  tickArt(dt);
+  dailyTick();
+  const before = Math.ceil(remaining);
+  remaining -= dt;
+  if (remaining > 0 && before <= 6 && before !== Math.ceil(remaining))
+    tone(500 + (6 - before) * 70, 420, 0.15, 0.035);
+
+  spawnIn -= dt;
+  banner -= dt;
+  shake = Math.max(0, shake - 38 * dt);
+  if (remaining <= 0) {
+    if (hero.day) return endDaily(true);
+    score += wave * 100;
+    reward();
+    return;
+  }
+  events(dt);
+  if (wave === 2 && remaining < 19 - formation * 10) {
+    spawn("monk");
+    formation++;
+  }
+  if (!chapter && wave === 1 && time > 4.5 + formation * 7) {
+    // A line of spirits invites the player to chain their first dash.
+    const a = aim(hero, { x: W / 2, y: H / 2 });
+    const dir =
+      dist(hero, { x: W / 2, y: H / 2 }) < 80 ? (formation ? Math.PI : 0) : a;
+    for (let i = 0; i < 4; i++) {
+      const r = 195 + 40 * i;
+      spawn(
+        i === 3 ? "hunter" : "wisp",
+        hero.x + Math.cos(dir) * r,
+        hero.y + Math.sin(dir) * r,
+      );
+    }
+    formation++;
+  }
+  if (spawnIn <= 0 && foes.length < 65) {
+    const count =
+      wave === 5 ? 1 : 1 + Math.floor(wave / 2) + (remaining < 10 ? 1 : 0);
+    for (let i = 0; i < count; i++) {
+      const r = Math.random();
+      spawn(
+        (chapter || wave >= 3) && r < 0.13
+          ? "monk"
+          : (chapter || wave >= 2) && r < 0.26
+            ? "hunter"
+            : wave < 5 && r < 0.38 && wave > 1
+              ? "brute"
+              : "wisp",
+      );
+    }
+    spawnIn =
+      wave === 5 ? 1.85 : Math.max(0.54, 1.04 - 0.086 * wave - 0.065 * chapter);
+  }
+  if ((comboTime -= dt) <= 0) combo = 0;
+  const h = hero;
+  h.inv -= dt;
+  h.attack -= dt;
+  if (h.cd > 0 && h.cd <= dt) tone(680, 900, 0.12, 0.028);
+  h.cd -= dt;
+  h.slow -= dt;
+  let [x, y] = movement();
+  const rushing = h.dash > 0;
+  if (rushing) {
+    h.dash -= dt;
+    if (h.storm) shots = shots.filter((s) => s.hits || dist(s, h) > 78);
+    x = h.dx;
+    y = h.dy;
+    effect("trail", h.x, h.y, 0.23, { face: h.face });
+  } else if (x || y) {
+    h.dx = x;
+    h.dy = y;
+  }
+  if (x) h.face = Math.sign(x);
+  h.walk += x || y ? dt * 13 : 0;
+  const speed = rushing ? 1460 : hero.charm === 0 ? 263 : 235;
+  h.x = clamp(h.x + x * dt * speed, 20, W - 20);
+  h.y = clamp(h.y + y * dt * speed, 82, H - 22);
+  if (rushing) {
+    for (const e of foes)
+      if (e.hp > 0 && dist(e, h) < e.r + 32 && !h.hits.has(e.id)) {
+        h.hits.add(e.id);
+        if (h.ember) {
+          e.burn = 4;
+          e.burnTimer = 0.5;
+        }
+        hurt(e, h.force + (h.storm ? 3 : 0), 210, true);
+        shake = 4;
+        if (h.hits.size === 3) {
+          chainDash(h);
+          if (h.blizzard) {
+            h.slow = 3;
+            h.charged = true;
+          }
+          h.cd = 0;
+          if (h.harvest) gainSparks(1);
+          const heal = !h.healed && h.hp < h.max;
+          if (heal) {
+            h.hp++;
+            h.healed = true;
+          }
+          label(h.x, h.y - 46, heal ? "Рывок! +1 жизнь" : "Снова рывок!");
+          tone(660, 990, 0.24);
+        }
+      }
+    if (h.meteor && h.dash <= 0) {
+      effect("nova", h.x, h.y, 0.32, { r: 124 });
+      for (const e of foes) if (dist(e, h) < 124 + e.r) hurt(e, 6, 320);
+    }
+  } else if (h.attack <= 0) {
+    let target = null;
+    for (const e of foes)
+      if (dist(h, e) <= h.range + e.r) {
+        if (!target || dist(e, h) < dist(target, h)) target = e;
+        hurt(
+          e,
+          h.power +
+            (h.vigor && h.hp === h.max ? 1 : 0) +
+            (h.blood && 2 * h.hp <= h.max ? 3 : 0) +
+            (h.frost && h.slow > 0 ? 2 : 0) +
+            (h.charged ? 5 : 0),
+          260,
+        );
+      }
+    if (target) {
+      const a = aim(h, target);
+      h.face = Math.cos(a) > 0 ? 1 : -1;
+      h.attack = h.rate;
+      h.charged = false;
+      if (h.sun && ++h.swings % 3 === 0) {
+        effect("nova", h.x, h.y, 0.4, { r: h.range * 2 });
+        for (const e of foes)
+          if (dist(h, e) < h.range * 2 + e.r) hurt(e, h.power, 200);
+      }
+      effect("cut", h.x, h.y, 0.24, { a, r: h.range });
+      tone(450, 72, 0.17, 0.07, "triangle");
+      // All shadows from this swing share one hit list, including the mirror.
+      if (h.shadow || h.mirror) {
+        const hits = new Set();
+        const offsets = h.echo ? [0, -0.42, 0.42] : h.shadow ? [0] : [];
+        if (h.mirror) offsets.push(Math.PI);
+        for (const offset of offsets) {
+          shots.push({
+            x: h.x,
+            y: h.y,
+            vx: 620 * Math.cos(a + offset),
+            vy: 620 * Math.sin(a + offset),
+            hits,
+          });
+        }
+      }
+    }
+  }
+  for (const o of drops) {
+    o.life -= dt;
+    const d = dist(o, h);
+    if (d < 26) {
+      o.life = 0;
+      gainSparks(1);
+    } else if (d < h.magnet) {
+      o.x += ((h.x - o.x) * dt * 510) / d;
+      o.y += ((h.y - o.y) * dt * 510) / d;
+    }
+  }
+  drops = drops.filter((o) => o.life > 0);
+  classSkills(dt, rushing);
+  updateHunt(dt, rushing);
+  advanceGate(dt);
+  if ((chapter && wave !== 5) || (hero.day && time >= 25)) updateStrikes(dt);
+  const slow = dt * (h.slow > 0 ? 0.46 : 1);
+  for (const s of shots) {
+    const t = s.hits ? dt : slow;
+    s.x += s.vx * t;
+    s.y += s.vy * t;
+    if (s.hits) {
+      for (const e of foes)
+        if (!s.hits.has(e.id) && dist(s, e) < e.r + 12) {
+          hurt(e, s.power || 3, 95);
+          s.hits.add(e.id);
+        }
+    } else if (dist(s, h) < 21) {
+      damage(s.cause || "Снаряд");
+      s.dead = true;
+    }
+  }
+  shots = shots.filter(
+    (s) => !s.dead && s.x > -24 && s.x < W + 24 && s.y > -24 && s.y < H + 24,
+  );
+  foes = foes.filter((e) => e.hp > 0);
+  if (hero.hp <= 0) return finish(false);
+  if (wave === 5 && !foes.some((e) => e.type === "lord")) {
+    reward();
+    return;
+  }
+  for (let i = 0; i < foes.length; i++) {
+    const e = foes[i];
+    for (let j = 0; j < i; j++) {
+      const other = foes[j],
+        dx = e.x - other.x,
+        dy = e.y - other.y,
+        r = (e.r + other.r) * 0.88;
+      if (Math.abs(dx) >= r || Math.abs(dy) >= r) continue;
+      const d = Math.hypot(dx, dy) || 1;
+      if (d < r) {
+        const k = ((r - d) / d) * 0.35;
+        e.x += dx * k;
+        e.y += dy * k;
+        other.x -= dx * k;
+        other.y -= dy * k;
+      }
+    }
+    if (e.burn > 0 && (e.burnTimer -= dt) <= 0) {
+      e.burnTimer += 0.5;
+      hurt(e, 1, 0);
+      e.burn--;
+      burst(e.x, e.y, "#ff6500", 4);
+    }
+    if (e.hp > 0) moveEnemy(e, slow);
+  }
+  foes = foes.filter((e) => e.hp > 0);
+  for (const f of fx) {
+    f.life -= dt;
+    if (f.kind === "dot") {
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+    }
+  }
+  fx = fx.filter((f) => f.life > 0);
+  if (h.hp <= 0) finish(false);
+}
+
+// Ink silhouettes, paper grain and foliage are drawn once per viewport.
+function poly(ctx, color, pts) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(pts[0], pts[1]);
+  for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+  ctx.closePath();
+  ctx.fill();
+}
+function oval(ctx, color, x, y, r, b = r) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x, y, r, b, 0, 0, TAU);
+  ctx.fill();
+}
+function line(ctx, color, width, ...pts) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(pts[0], pts[1]);
+  for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+  ctx.stroke();
+}
+function leaf(ctx, x, y, r, a, color) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(a);
+  ctx.scale(r / 10, r / 10);
+  poly(
+    ctx,
+    color,
+    [
+      0, -12, 2, -4, 7, -7, 5, -1, 10, -2, 6, 3, 7, 5, 1, 5, 0, 10, -1, 5, -8,
+      6, -6, 3, -11, -1, -5, -1, -7, -7, -2, -4,
+    ],
+  );
+  ctx.restore();
+}
+const atlas = document.querySelector("#cast");
+const backdrops = ["maple", "snow", "fire", "moon"].map((id) =>
+  document.getElementById(id),
+);
+let cachedMap;
+function landscape() {
+  const map = backdrops[hero?.day ? 3 : !chapter ? 0 : chapter % 2 ? 1 : 2];
+  cachedMap = map;
+  paper.width = field.width;
+  paper.height = field.height;
+  const w = paper.width,
+    h = paper.height;
+  if (!map.naturalWidth) {
+    g.fillStyle = "#ead2b1";
+    g.fillRect(0, 0, w, h);
+    cachedMap = null;
+    return;
+  }
+  // Mirror the courtyard between fixed architectural borders on narrow screens.
+  const sw = map.naturalWidth,
+    sh = map.naturalHeight;
+  const scale = Math.min(h, (sh * w) / sw);
+  const top = Math.round(scale * 0.26),
+    bottom = Math.round(scale * 0.21);
+  const count = h > w * 1.14 ? 3 : 1;
+  const row = (h - top - bottom) / count;
+  g.drawImage(map, 0, 0, sw, sh * 0.26, 0, 0, w, top + 1);
+  for (let i = 0; i < count; i++) {
+    g.save();
+    g.translate(0, top + i * row + (i % 2 ? row : 0));
+    if (i % 2) g.scale(1, -1);
+    g.drawImage(map, 0, sh * 0.26, sw, sh * 0.53, 0, -0.5, w, row + 1);
+    g.restore();
+  }
+  g.drawImage(map, 0, sh * 0.79, sw, sh * 0.21, 0, h - bottom, w, bottom);
+  const veil = g.createRadialGradient(
+    w / 2,
+    h / 2,
+    0,
+    w / 2,
+    h / 2,
+    Math.hypot(w, h) * 0.54,
+  );
+  veil.addColorStop(0, "#fff4d516");
+  veil.addColorStop(0.72, "#fff4d500");
+  veil.addColorStop(1, "#15091070");
+  g.fillStyle = veil;
+  g.fillRect(0, 0, w, h);
+}
+function atmosphere() {
+  if (
+    !cachedMap ||
+    cachedMap !== backdrops[hero?.day ? 3 : !chapter ? 0 : chapter % 2 ? 1 : 2]
+  )
+    landscape();
+  c.drawImage(paper, -4, -4, W + 8, H + 8);
+  if (chapter) return;
+  for (const [x, y, size, v] of leaves) {
+    const t = time * v;
+    leaf(
+      c,
+      (x * W + t * 25 + Math.sin(t) * 32 + W) % W,
+      (y * H + t * 38) % H,
+      size * 0.76,
+      t * 1.6,
+      "#b41b0ca6",
+    );
+  }
+}
+function resize() {
+  const flipped = rotated !== innerWidth < innerHeight;
+  measureView();
+  positionButton();
+  if (flipped && mode === "run") pause();
+  let oldW = W,
+    oldH = H;
+  dpr = Math.min(devicePixelRatio, 2);
+  S = Math.min(viewHeight / 720, viewWidth / 540);
+  W = viewWidth / S;
+  H = viewHeight / S;
+  field.width = Math.round(viewWidth * dpr);
+  field.height = Math.round(viewHeight * dpr);
+  if (hero && oldW) {
+    for (const o of [
+      hero,
+      ...foes,
+      ...shots,
+      ...drops,
+      ...fx,
+      ...hazards,
+      ...seals,
+    ]) {
+      o.x *= W / oldW;
+      o.y *= H / oldH;
+    }
+  }
+  landscape();
+}
+resize();
+addEventListener("resize", resize);
+function text(str, x, y, size, color = ink, align = "center") {
+  c.font = "800 " + size + "px Mont,sans-serif";
+  c.textAlign = align;
+  c.textBaseline = "middle";
+  c.fillStyle = color;
+  c.fillText(str, x, y);
+}
+function ring(...args) {
+  drawRing(c, ...args);
+}
+function drawRing(c, x, y, r, color, width, a = 0, len = TAU) {
+  c.strokeStyle = color;
+  c.lineWidth = width;
+  c.beginPath();
+  c.arc(x, y, r, a, a + len);
+  c.stroke();
+}
+const sprites = {
+  hero: [0, 0, 700, 548],
+  wisp: [710, 0, 440, 548],
+  oni: [0, 550, 656, 704],
+  monk: [661, 570, 593, 680],
+};
+function sprite(ctx, key, height, offset) {
+  const [x, y, w, h] = sprites[key],
+    width = (height * w) / h;
+  ctx.drawImage(atlas, x, y, w, h, -width / 2, offset, width, height);
+}
+function warrior(h) {
+  c.save();
+  c.translate(h.x, h.y);
+  c.scale(h.face, 1);
+  if (h === hero) {
+    oval(c, "#00665584", 0, 15, 37, 15);
+    ring(0, -8, 39, "#033532", 6);
+    ring(0, -8, 39, "#56ffdc", 3);
+    poly(c, "#033532", [-13, -76, 13, -76, 0, -58]);
+    poly(c, "#6bffe1", [-8, -73, 8, -73, 0, -63]);
+  }
+  oval(c, "#2e191764", 0, 20, 30, 8);
+  if (h.inv > 0 && h.inv < 1 && Math.sin(time * 32) > 0 && h.dash <= 0)
+    c.globalAlpha *= 0.78;
+  c.translate(0, -Math.abs(Math.sin(h.walk)) * 4);
+  c.shadowColor = "#fff3ba";
+  c.shadowBlur = 6;
+  if (atlas.naturalWidth) paintPortrait(c, hero.kind, 80, -54);
+  else oval(c, red, 0, 0, 19);
+  c.restore();
+}
+function enemy(e) {
+  paintEnemy(c, e);
+}
+function paintEnemy(c, e) {
+  const boss = e.type === "lord",
+    big = boss || e.type === "brute",
+    monk = ["caller", "monk"].includes(e.type);
+  c.save();
+  c.translate(e.x, e.y);
+  const size = (e.r / 18) * (boss || c.canvas !== field ? 1 : 1.32);
+  c.scale(size, size);
+  oval(c, "#3d071ba8", 0, 15, 21, 7);
+  line(c, "#ff5135", 3, -12, 18, 0, 21, 12, 18);
+  c.translate(0, Math.sin(time * 6 + e.id) * 2.5);
+  if (boss)
+    drawRing(c, 0, 0, 28, eclipse() ? "#85217e" : region().color || red, 2);
+  if (e.type === "hunter") {
+    for (const side of [-1, 1])
+      poly(c, "#c62512", [
+        side * 4,
+        -6,
+        side * 27,
+        -23,
+        side * 22,
+        -4,
+        side * 13,
+        5,
+      ]);
+  }
+  c.save();
+  const cell = boss && wave === 5 ? spiritCell() : -1;
+  if (hero && (cell >= 0 ? e.x < hero.x : e.x > hero.x)) c.scale(-1, 1);
+  if (e.flash > 0) c.filter = "brightness(2)";
+  else if (e.type === "caller") c.filter = "hue-rotate(-110deg)";
+  else if (boss && chapter && cell < 0)
+    c.filter = eclipse()
+      ? "hue-rotate(260deg)"
+      : chapter % 2
+        ? "hue-rotate(192deg)"
+        : "saturate(1.7)";
+  if (cell >= 0) spiritImage(c, cell, 62);
+  else if (e.type !== "lantern" && atlas.naturalWidth)
+    sprite(c, big ? "oni" : monk ? "monk" : "wisp", big ? 56 : 54, -32);
+  else oval(c, ink, 0, 0, 15);
+  c.restore();
+  specialArt(c, e);
+  if (e.burn > 0) drawRing(c, 0, 0, 20, "#ff6200", 2);
+  if (!boss && e.hp < e.max) {
+    line(c, ink, 4, -14, 24, 14, 24);
+    line(c, "#ff5136", 2, -14, 24, -14 + (28 * e.hp) / e.max, 24);
+  }
+  c.restore();
+}
+function paintFx(f) {
+  const t = 1 - f.life / f.total;
+  c.save();
+  c.translate(f.x, f.y);
+  if (f.kind === "bolt") {
+    c.globalAlpha = 1 - t;
+    for (const [color, w] of [
+      ["#5d1688", 8],
+      ["#ffeaff", 3],
+    ])
+      line(
+        c,
+        color,
+        w,
+        0,
+        0,
+        f.dx * 0.55 + 16,
+        f.dy * 0.45,
+        f.dx * 0.5 - 10,
+        f.dy * 0.53,
+        f.dx,
+        f.dy,
+      );
+  } else if (f.kind === "trail") {
+    c.globalAlpha = 0.32 * (1 - t);
+    warrior({ x: 0, y: 0, walk: 0, face: f.face });
+  } else if (f.kind === "text") {
+    c.globalAlpha = Math.min(1, (1 - t) * 4);
+    text(f.msg, 0, -45 * t, 20, f.color);
+  } else if (f.kind === "dot") oval(c, f.color, 0, 0, f.r * (1 - t));
+  else if (f.kind === "nova") {
+    const r = f.r * Math.sqrt(t);
+    c.globalAlpha = (1 - t) * 0.9;
+    oval(c, "#ee471b44", 0, 0, r);
+    ring(0, 0, r, red, 10);
+    ring(0, 0, r * 0.91, white, 8);
+  } else {
+    c.rotate(f.a + 5 * t);
+    c.globalAlpha = 1 - t * t;
+    const r = f.r * (0.75 + 0.28 * Math.sqrt(t));
+    c.shadowColor = "#ea3614";
+    c.shadowBlur = 12;
+    c.beginPath();
+    c.arc(0, 0, r, -3.3, 1.4);
+    c.arc(0, 0, r * (0.58 + t * 0.4), 1.4, -3.3, true);
+    c.fillStyle = "#ff531552";
+    c.fill();
+    ring(0, 0, r, "#ff6d35", 7, -3.3, 4.7);
+    ring(0, 0, r - 7, white, 8, -2, 3.35);
+    ring(0, 0, r + 6, red, 3, -2.6, 3.8);
+  }
+  c.restore();
+}
+function panelBox(x, y, w, h, color, r = 6) {
+  c.beginPath();
+  c.roundRect(x, y, w, h, r);
+  c.fillStyle = color;
+  c.fill();
+}
+function meter(x, y, w, h, fraction, color) {
+  panelBox(x - 2, y - 2, w + 4, h + 4, ink, 4);
+  panelBox(x, y, w, h, "#645451", 3);
+  if (fraction > 0) panelBox(x, y, w * fraction, h, color, 3);
+}
+function dashIndicator() {
+  const h = hero;
+  const left = Math.max(0, h.cd, h.dash);
+  const ready = left === 0;
+  const value = (Math.ceil(left * 10) / 10).toFixed(1);
+  const fraction = 1 - left / (h.dashDuration || h.cool);
+  const x = clamp(h.x, 43, W - 43);
+  const y = h.y > H - 85 ? h.y - 72 : h.y + 29;
+  if (h.shield) ring(h.x, h.y, 43, "#218384", 3);
+  if (ready) {
+    panelBox(x - 22, y, 44, 21, "#074c40", 10);
+    for (const i of [-5, 5])
+      line(
+        c,
+        "#85ffce",
+        4,
+        x + i - 4,
+        y + 5,
+        x + i + 3,
+        y + 10,
+        x + i - 4,
+        y + 16,
+      );
+  } else {
+    panelBox(x - 35, y, 70, 33, "#1e1817ef");
+    text(value + " с", x, y + 12, 18, "#fff9de");
+    meter(x - 30, y + 23, 60, 6, fraction, "#72efc5");
+  }
+  if (touch) {
+    const btn = $("#boost");
+    btn.classList.toggle("charging", !ready);
+    const number = btn.querySelector("span");
+    const digits = ready ? "" : value;
+    if (number.textContent !== digits) number.textContent = digits;
+    btn.style.setProperty("--charge", fraction * 360 + "deg");
+  }
+}
+function waveIndicator(boss) {
+  const w = Math.min(W - 336, wave === 5 ? 480 : 316);
+  const x = W / 2,
+    compact = w < 300;
+  panelBox(x - w / 2, 9, w, 64, "#231813f7", 9);
+  if (wave === 5) {
+    const fraction = boss ? boss.hp / boss.max : 0;
+    const label = compact ? encounters[encounter()][1] : bossName();
+    text(label, x - w / 2 + 12, 29, compact ? 16 : 21, white, "left");
+    text(
+      Math.ceil(fraction * 100) + "%",
+      x + w / 2 - 12,
+      29,
+      compact ? 20 : 25,
+      "#ffbf74",
+      "right",
+    );
+    meter(x - w / 2 + 12, 46, w - 24, 17, fraction, "#f4432b");
+    if (boss) {
+      const bx = clamp(boss.x, 56, W - 56);
+      const by = boss.y < 168 ? boss.y + 54 : boss.y - 83;
+      meter(bx - 52, by, 104, 10, fraction, "#f4432b");
+    }
+  } else {
+    const left = Math.max(0, Math.ceil(remaining));
+    const color = left <= 5 ? "#ff8560" : "#ffdc87";
+    text(
+      hero.day ? "Дозор" : "Волна " + totalWave(),
+      x - w / 2 + 13,
+      35,
+      compact && totalWave() > 9 ? 16 : compact ? 18 : 22,
+      white,
+      "left",
+    );
+    text(fmt(left), x + w / 2 - 13, 35, compact ? 33 : 39, color, "right");
+    meter(
+      x - w / 2 + 11,
+      56,
+      w - 22,
+      8,
+      clamp(remaining / duration(), 0, 1),
+      color,
+    );
+    if (left > 0 && left <= 5) {
+      const y =
+        hero.y < 158
+          ? hero.y + 88
+          : hero.y > H - 64
+            ? hero.y - 100
+            : hero.y - 64;
+      oval(c, "#991f0fee", hero.x, y, 17 + 2 * (remaining % 1));
+      text(left, hero.x, y, 23, white);
+    }
+  }
+}
+
+function hud() {
+  hitBorder();
+  const h = hero,
+    small = W < 950;
+  c.save();
+  c.translate(small ? 14 : 30, 20);
+  const w = small ? 135 : 190;
+  const low = h.hp <= 2;
+  panelBox(-6, -10, w + 12, 88, low ? "#780e19" : "#231813f7");
+  text("♥", 2, 6, 25, "#ff5649", "left");
+  text(h.hp + " / " + h.max, w - 3, 6, 23, white, "right");
+  for (let i = 0; i < h.max; i++) {
+    const segment = w / h.max;
+    panelBox(
+      i * segment,
+      22,
+      segment - 2,
+      19,
+      i < h.hp
+        ? h.vigor && h.hp === h.max
+          ? "#ffbb35"
+          : "#ff413a"
+        : "#604a44",
+      2,
+    );
+  }
+  for (let i = 0; i < h.need; i++)
+    oval(
+      c,
+      i < h.charge ? "#ffc545" : "#806b58",
+      ((i + 0.5) * w) / h.need,
+      51,
+      4,
+    );
+  text(score + " очк.", 1, 67, 15, white, "left");
+  c.restore();
+  if (combo > 1 || h.slow > 0) {
+    c.save();
+    c.translate(small ? 14 : 30, 99);
+    panelBox(-6, 0, w + 12, 31, "#231813ed");
+    if (combo > 1) {
+      text("Серия ×" + combo, 2, 14, small ? 14 : 16, white, "left");
+      line(c, "#ffb13c", 3, -2, 28, -2 + ((w + 4) * comboTime) / 2.6, 28);
+    }
+    if (h.slow > 0) text("❄", w - 12, 15, 20, "#84e5ff");
+    c.restore();
+  }
+  waveIndicator(foes.find((e) => e.type === "lord"));
+  dashIndicator();
+  drawChain();
+  healthFeedback();
+  const delay = Math.max(0, h.cd, h.dash);
+  const ready = !delay;
+  if (touch) {
+    if (stick) {
+      const l = Math.max(1, Math.hypot(stick.dx, stick.dy) / 38);
+      ring(stick.x / S, stick.y / S, 53 / S, "#33211077", 3 / S);
+      oval(
+        c,
+        "#301d1599",
+        (stick.x + stick.dx / l) / S,
+        (stick.y + stick.dy / l) / S,
+        23 / S,
+      );
+    }
+  } else {
+    c.fillStyle = "#251b17ef";
+    c.fillRect(25, H - 62, 189, 39);
+    text(
+      ready
+        ? "ПРОБЕЛ   ·   Рывок"
+        : "Рывок   " + (Math.ceil(delay * 10) / 10).toFixed(1) + " с",
+      119,
+      H - 42,
+      16,
+      white,
+    );
+    line(
+      c,
+      red,
+      5,
+      25,
+      H - 23,
+      25 + 189 * (1 - delay / (h.dashDuration || h.cool)),
+      H - 23,
+    );
+  }
+  if (banner > 0) {
+    c.globalAlpha = Math.min(1, banner * 2);
+    c.shadowColor = "#160d08";
+    c.shadowBlur = 6;
+    text(
+      hero.day
+        ? "Лунный дозор"
+        : wave === 5
+          ? bossName()
+          : wave === 1 && chapter
+            ? region().title
+            : "Волна " + totalWave(),
+      W / 2,
+      H * 0.34,
+      38,
+      white,
+    );
+    c.shadowBlur = 0;
+    c.globalAlpha = 1;
+  }
+  if (noticeTime > 0 || seals.length) {
+    const msg =
+      noticeTime > 0
+        ? notice
+        : "◆ " +
+          ((hero.charm === 3 ? 2 : 3) - seals.length) +
+          "/" +
+          (hero.charm === 3 ? 2 : 3) +
+          " · Призови кицунэ";
+    const y = touch ? H - 41 : small ? H - 137 : H - 44;
+    const w = noticeTime > 0 ? 420 : 270;
+    panelBox(W / 2 - w / 2, y - 17, w, 34, "#211917ee");
+    text(msg, W / 2, y, 16, "#ffda82");
+  }
+  if (!chapter && wave === 1 && time < 11 && noticeTime <= 0) {
+    const msg =
+      time > 5
+        ? "Рывок через троих — ещё рывок!"
+        : touch
+          ? "Веди пальцем для движения  ·  » Рывок"
+          : "WASD — движение   ·   Клик — рывок";
+    const w = touch ? 390 : 385;
+    const y = H - (touch || small ? 177 : 85);
+    c.fillStyle = "#faecd4ec";
+    c.fillRect(W / 2 - w / 2, y - 18, w, 36);
+    text(msg, W / 2, y, 16);
+  }
+}
+function draw() {
+  c.setTransform(dpr * S, 0, 0, dpr * S, 0, 0);
+  c.save();
+  if (shake > 0) c.translate(rnd(-shake, shake), rnd(-shake, shake));
+  atmosphere();
+  if (eclipse()) {
+    for (const e of foes) if (e.type === "lord") drawEclipse(e);
+  } else if (chapter || hero.day) paintStrikes();
+  for (const e of foes) if (e.cast) drawCast(e.cast);
+  paintEvents();
+  for (const o of drops) {
+    const r = 6 + Math.sin(time * 7 + o.x);
+    oval(c, "#e7441644", o.x, o.y, r + 4);
+    oval(c, red, o.x, o.y, r);
+    oval(c, "#ffb643", o.x, o.y, 3);
+  }
+  for (const e of foes)
+    if (e.warn > 0) {
+      if (e.type === "lord") {
+        const n = e.hp < e.max / 2 ? 15 : 10;
+        for (let j = 0; j < n; j++) {
+          const a = aim(e, hero) + (TAU * j) / n;
+          line(
+            c,
+            "#83215099",
+            3,
+            e.x + 42 * Math.cos(a),
+            e.y + 42 * Math.sin(a),
+            e.x + 83 * Math.cos(a),
+            e.y + 83 * Math.sin(a),
+          );
+        }
+      }
+      if (e.type === "monk") ring(e.x, e.y, 22 + e.warn * 12, "#952b52", 4);
+      else {
+        c.save();
+        c.translate(e.x, e.y);
+        c.rotate(e.a);
+        c.fillStyle = "#c2002260";
+        c.fillRect(0, -e.r, 285, e.r * 2);
+        line(c, white, 7, 0, 0, 284, 0);
+        line(c, red, 4, 0, 0, 284, 0);
+        c.restore();
+      }
+    }
+  ring(hero.x, hero.y, hero.range, "#4e2d2338", 1.6);
+  for (const f of fx) if (f.kind === "trail") paintFx(f);
+  for (const e of foes) enemy(e);
+  for (const e of foes)
+    if (e.intro > 0) {
+      const x = clamp(e.x, 52, W - 52),
+        y = e.y < 145 ? e.y + 52 : e.y - 52;
+      panelBox(x - 47, y - 13, 94, 26, "#201914ef");
+      text(guideText[e.type][0], x, y, 16, white);
+    }
+  drawHunt();
+  paintGate();
+  if (tailwind()) {
+    ring(hero.x, hero.y, 77 + Math.sin(time * 9) * 5, "#007d68", 4);
+    ring(hero.x, hero.y, 70, "#baffdf", 3);
+  }
+  warrior(hero);
+  for (const s of shots) {
+    if (s.spirit) {
+      oval(c, "#073e4e", s.x, s.y, 12);
+      oval(c, "#40efef", s.x, s.y, 9);
+      oval(c, white, s.x, s.y, 5);
+    } else if (s.hits)
+      line(
+        c,
+        s.gold ? "#da7904" : ink,
+        10,
+        s.x,
+        s.y,
+        s.x - s.vx * 0.065,
+        s.y - s.vy * 0.065,
+      );
+    else {
+      oval(c, "#9b286444", s.x, s.y, 15);
+      oval(c, "#340923", s.x, s.y, 13);
+      oval(c, "#ff168c", s.x, s.y, 9);
+      oval(c, "#fffaeb", s.x, s.y, 5);
+    }
+  }
+  for (const f of fx) if (f.kind !== "trail") paintFx(f);
+  c.restore();
+  hud();
+  if (mode === "run") artHud();
+}
+const leaves = Array.from({ length: 25 }, () => [
+  Math.random(),
+  Math.random(),
+  rnd(3, 10),
+  rnd(0.7, 1.5),
+]);
+function menuArt() {
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, viewWidth, viewHeight);
+  for (const [x, y, r, v] of leaves) {
+    const t = clock * v,
+      px =
+        ((((x - t * 0.025 + 1) % 1) + 1) % 1) * viewWidth +
+        30 * Math.sin(t + y * 50),
+      py = ((y + t * 0.057) % 1) * viewHeight;
+    c.globalAlpha = px < viewWidth * 0.45 ? 0.18 : 0.81;
+    leaf(
+      c,
+      px,
+      py,
+      r * (0.75 + 0.25 * Math.sin(t * 3)),
+      t * 1.6 + y * 23,
+      "#ae200d",
+    );
+  }
+  c.globalAlpha = 1;
+}
+let last = performance.now(),
+  acc = 0;
+function frame(now) {
+  const elapsed = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  clock += elapsed;
+  if (mode === "run") {
+    acc += elapsed;
+    while (acc >= 1 / 120 && mode === "run") {
+      step(1 / 120);
+      acc -= 1 / 120;
+    }
+    draw();
+  } else if (!$("main").hidden) menuArt();
+  else draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);

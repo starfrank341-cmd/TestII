@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Алый ронин</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23c32612'/%3E%3Cpath d='M1 18L15 7L31 18H21L25 29H7L11 18Z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+<symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="M5 3L21 12L5 21Z"/></symbol>
+<symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5V20Q7 18 12 21Q17 18 22 20V5Q17 3 12 6V21"/></symbol>
+<symbol id="cup" viewBox="0 0 24 24"><path d="M6 3H18V8C18 18 6 18 6 8ZM6 5H2Q2 12 7 12M18 5H22Q22 12 17 12M12 16V21M7 21H17"/></symbol>
+<symbol id="sound" viewBox="0 0 24 24"><path fill="currentColor" d="M2 9H6L12 4V20L6 15H2Z"/><path d="M16 8Q20 12 16 16M19 5Q26 12 19 19"/></symbol>
+<symbol id="mute" viewBox="0 0 24 24"><path fill="currentColor" d="M2 9H6L12 4V20L6 15H2Z"/><path d="M16 9L22 15M16 15L22 9"/></symbol>
+<symbol id="full" viewBox="0 0 24 24"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5V19M16 5V19"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="M5 5L19 19M19 5L5 19"/></symbol>
+<symbol id="dash" viewBox="0 0 24 24"><path d="M3 6L10 12L3 18M12 6L19 12L12 18" stroke-width="3"/></symbol>
+</svg>
+<img hidden id="maple" src="art/maple.webp" alt="">
+<img hidden id="snow" src="art/snow.webp" alt="">
+<img hidden id="fire" src="art/fire.webp" alt="">
+<img hidden id="cast" src="art/cast.webp" alt="">
+<img hidden id="heroes" src="art/heroes.webp" alt="">
+<img hidden id="moon" src="art/moon.webp" alt="">
+<img hidden id="spirits" src="art/spirits.webp" alt="">
+<canvas id="field"></canvas>
+<main id="menu">
+<h1><img src="art/title.webp" alt="Алый ронин"><span aria-hidden="true">浪<br>人</span></h1>
+<button class="primary" id="start"><svg><use href="#play"/></svg>Начать забег</button>
+<button id="continue" hidden></button>
+<button id="daily">☾　Лунный дозор</button><div class="menuGrid"><button id="pick">Герои</button>
+<button id="shop">Талисманы</button><button id="how"><svg><use href="#book"/></svg>Как играть</button>
+<button id="scores"><svg><use href="#cup"/></svg>Рекорды</button>
+<button id="dojo">Тренировка</button><button id="profile">Перенос прогресса</button></div></main>
+<footer>Версия 4.0</footer>
+<nav>
+<button id="audio" aria-label="Звук" title="Звук"><svg><use href="#sound"/></svg></button>
+<button id="expand" aria-label="Полный экран" title="Полный экран"><svg><use href="#full"/></svg></button>
+<button id="stop" aria-label="Пауза" hidden><svg><use href="#pause"/></svg></button>
+</nav>
+<button hidden id="technique" aria-label="Особый приём"></button><button id="boost" aria-label="Рывок" hidden><svg><use href="#dash"/></svg><span></span></button>
+<div id="arrange" hidden>Перетащи кнопку рывка<div><button id="defaultPos">Сбросить</button><button id="done">Готово</button></div></div>
+<div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true"></section></div>
+<script src="spirits.js"></script><script src="game.js"></script><script src="journey.js"></script>
+</body></html>

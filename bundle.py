@@ -1,0 +1,28 @@
+"""Pack the offline edition using only the Python standard library."""
+from base64 import b64encode
+from pathlib import Path
+from zipfile import ZipFile, ZIP_DEFLATED
+import re
+
+root = Path(__file__).resolve().parent
+
+def inline(match):
+    path = root / match[0]
+    mime = {'.webp':'image/webp','.woff2':'font/woff2','.svg':'image/svg+xml'}[path.suffix]
+    return f'data:{mime};base64,' + b64encode(path.read_bytes()).decode()
+
+html = (root / 'index.html').read_text()
+css = (root / 'style.css').read_text()
+js = (root / 'game.js').read_text()
+html = html.replace('<script src="spirits.js"></script>', '<script>'+(root / 'spirits.js').read_text()+'</script>')
+html = html.replace('<link rel="stylesheet" href="style.css">', '<style>'+css+'</style>')
+html = html.replace('<script src="game.js"></script>', '<script>'+js+'</script>')
+html = html.replace('<script src="journey.js"></script>', '<script>'+(root / 'journey.js').read_text()+'</script>')
+html = re.sub(r'art/[\w-]+\.(?:webp|woff2|svg)',inline,html)
+html += '\n<!-- Montserrat license\n' + (root / 'art/OFL.txt').read_text() + '\n-->'
+(root / 'dist').mkdir(exist_ok=True)
+(root / 'dist/ronin.html').write_text(html)
+
+# Browser upload for itch.io, with the same tested build at the archive root.
+with ZipFile(root / 'dist/ronin-itch.zip', 'w', compression=ZIP_DEFLATED) as archive:
+    archive.write(root / 'dist/ronin.html', 'index.html')

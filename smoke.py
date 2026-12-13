@@ -1,0 +1,342 @@
+"""Browser checks on the actual offline build, including touch controls."""
+from threading import Thread
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from shutil import which
+
+from playwright.sync_api import sync_playwright
+
+server = ThreadingHTTPServer(('127.0.0.1', 0), SimpleHTTPRequestHandler)
+Thread(target=server.serve_forever, daemon=True).start()
+url = f'http://127.0.0.1:{server.server_port}/dist/ronin.html'
+errors = []
+
+
+def boot(browser, width, height, touch=False):
+    page = browser.new_page(viewport=dict(width=width, height=height), has_touch=touch)
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.goto(url)
+    assert page.evaluate('document.querySelector("h1 img").naturalWidth > 0')
+    assert page.evaluate("Array.from(document.images).filter(img=>img.naturalWidth>0).length>=5")
+    page.evaluate('document.fonts.ready')
+    return page
+
+
+with sync_playwright() as app:
+    browser = app.chromium.launch(executable_path=which('chromium'))
+    p = boot(browser, 1280, 720)
+    p.click('#how')
+    p.get_by_text('Враги',exact=True).click()
+    assert p.locator('.guide canvas').count()==3
+    p.wait_for_timeout(120)
+    p.get_by_text('Назад').click()
+    p.click('#panel .primary')
+    p.keyboard.down('d')
+    p.wait_for_function('hero.x > W/2+15')
+    p.keyboard.up('d')
+    p.keyboard.press('Space')
+    assert p.evaluate('hero.cd > 0')
+    p.keyboard.press('Escape')
+    paused = p.evaluate('time')
+    p.wait_for_timeout(200)
+    assert p.evaluate("mode==='pause' && time") == paused
+    p.click('#panel .primary')
+    assert p.evaluate("""() => {
+        start();foes=[];
+        for(const name of ["Сияние","Сбор душ","Второе дыхание"])skillRegistry.get(name)();
+        if(hero.need!==8||hero.max!==8||!hero.vigor)return false;
+        spawn("wisp",hero.x+120,hero.y);
+        gainSparks(7);
+        if(kills)return false;
+        gainSparks(1);
+        if(kills!==1||drops.length||hero.charge)return false;
+        chapter=3;wave=4;nextWave();
+        const boss=foes[0];boss.wait=0;
+        moveEnemy(boss,.01);moveEnemy(boss,.01);
+        if(!boss.pulse||boss.pulse.r<=1)return false;
+        boss.hp=boss.max/2;moveEnemy(boss,.01);
+        boss.wait=0;moveEnemy(boss,.01);moveEnemy(boss,.01);
+        return boss.second&&boss.pulse.r<boss.pulse.limit;
+    }""")
+    # Exercise special enemies and the optional companion in isolation.
+    assert p.evaluate("""() => {
+        start();foes=[];
+        spawn('guard',hero.x+100,hero.y);
+        hurt(foes[0],10,0);
+        if(foes[0].hp!==5)return false;
+        dash(0);
+        for(let i=0;i<24;i++)step(1/120);
+        if(foes.length)return false;
+        spawn('lantern',hero.x,hero.y);
+        spawn('wisp',hero.x+50,hero.y);
+        hero.inv=0;specialMove(foes[0],1.2,0,0);
+        if(hero.hp!==5||foes.some(e=>e.hp>0))return false;
+        foes=[];spawn('caller',200,300);
+        specialMove(foes[0],.01,250,0);
+        foes[0].wait=0;moveEnemy(foes[0],.01);
+        if(foes.length!==3)return false;
+        for(const seal of [...seals]){
+            hero.x=seal.x;hero.y=seal.y;events(.01);
+        }
+        if(!fox||!shots.some(s=>s.gold))return false;
+        nextWave();
+        return !fox&&seals.length===3;
+    }""")
+    # Deterministic formation and fixed time steps test the chain reward.
+    assert p.evaluate("""() => {
+        start(); foes=[]; hero.hp=4;
+        for(let i=1;i<=3;i++)spawn('wisp',hero.x+60*i,hero.y);
+        dash(0);
+        for(let i=0;i<24;i++)step(1/120);
+        return streak.n===3 && streak.until>time && kills===3 && hero.hp===5 && hero.cd<=0;
+    }""")
+    # Skip countdowns, then check all four real selections and the boss result.
+    for wave in range(1,5):
+        p.evaluate('remaining=0.005')
+        p.wait_for_selector('.choice')
+        assert p.locator('.choice').count() == 3
+        p.locator('.choice').first.click()
+        assert p.evaluate('wave') == wave+1
+    p.evaluate("hurt(foes.find(e=>e.type==='lord'),1000,0)")
+    p.get_by_text('Босс повержен').wait_for()
+    saved = p.evaluate('[score,kills,hero.skills,hero.power,hero.range,runId]')
+    p.get_by_text('Сохранить и выйти').click()
+    p.reload()
+    p.click('#continue', timeout=3000)
+    assert p.evaluate('totalWave()===6 && !localStorage.roninCheckpoint')
+    assert saved == p.evaluate('[score,kills,hero.skills,hero.power,hero.range,runId]')
+    assert p.evaluate("""() => {
+        strikeIn=0;updateStrikes(.01);
+        if(hazards.length!==3)return false;
+        hero.inv=0;const hp=hero.hp;updateStrikes(1.5);
+        return hero.hp===hp-1 && hazards.length===0;
+    }""")
+    # Keep advancing until the unique upgrades are exhausted.
+    for chapter in range(1,5):
+        for wave in range(1,5):
+            p.evaluate('remaining=0.005')
+            p.wait_for_selector('.choice', timeout=3000)
+            assert len(set(p.locator('.choice').all_text_contents())) == 3
+            p.locator('.choice').first.click()
+            assert p.evaluate('totalWave()') == chapter*5+wave+1
+        p.evaluate("hurt(foes.find(e=>e.type==='lord'),1000,0)")
+        p.get_by_text('Босс повержен').wait_for(timeout=3000)
+        if chapter<4:
+            p.get_by_text('Идти дальше').click()
+            assert p.evaluate('cleared===chapter && hero.hp===hero.max')
+            if chapter==1:
+                assert p.evaluate("""() => {
+                    strikeIn=0;updateStrikes(.01);updateStrikes(1.2);
+                    return shots.length===8;
+                }""")
+    p.get_by_text('Завершить с победой').click()
+    p.get_by_text('Рассвет спасён').wait_for()
+    assert p.evaluate("records.length===1 && records[0].wave===25 && stats.wins===1")
+    p.click('#panel .primary')
+    p.evaluate('hero.inv=0;hero.hp=1;damage()')
+    p.get_by_text('Ронин пал').wait_for()
+    p.reload()
+    p.click('#scores')
+    assert p.locator('td').count() == 8
+    assert p.evaluate('stats') == dict(runs=2, wins=1, boss=1)
+    # Five chapters grant 5 × (4 + 3) jade. Restoring must not pay twice.
+    assert p.evaluate("legacy.jade===35")
+    p.keyboard.press("Escape")
+    p.click("#pick")
+    p.locator(".character").nth(1).click()
+    p.reload()
+    p.click("#start")
+    p.wait_for_function("hero.kind===1 && shots.some(s=>s.spirit)",timeout=3000)
+    assert p.evaluate("legacy.jade===32 && hero.max===4")
+    p.evaluate("home()")
+    p.click("#pick")
+    p.locator(".character").nth(2).click()
+    p.click("#panel .primary")
+    assert p.evaluate("""() => {
+        if(legacy.jade!==25 || hero.kind!==2 || hero.max!==5)return false;
+        foes=[];spawn("brute",hero.x+120,hero.y);
+        classSkills(.01,true);
+        if(foes[0].hp!==4||!fx.some(f=>f.kind==="bolt"))return false;
+        for(const name of paths.flatMap(p=>p.pair)){
+           hero.skills.push(name);skillRegistry.get(name)();
+        }
+        nextWave();
+        if(!paths.every(p=>hero[p.key]))return false;
+        gainSparks(hero.need);
+        if(!hero.shield)return false;
+        foes=[];spawn("brute",hero.x+75,hero.y);
+        hero.swings=2;freeze=0;step(1/120);
+        if(!fx.some(f=>f.kind==="nova"&&f.r===hero.range*2)||shots.length!==3)return false;
+        shots.push({x:hero.x,y:hero.y,vx:0,vy:0});
+        dash(0);step(1/120);
+        return shots.every(s=>s.hits);
+    }""")
+    # Isolate shadow damage from Aya's independent orb and ordinary melee.
+    assert p.evaluate("""() => [0,1,2].every(kind=>{
+        resetRun(kind);nextWave();foes=[];hero.orb=99;
+        hero.shadow=hero.echo=true;
+        spawn('lord',hero.x+44,hero.y);
+        const boss=foes[0];
+        for(let i=0;i<20;i++)step(1/120);
+        if(shots.length!==3||boss.max-boss.hp!==hero.power+3)return false;
+        const oldHits=shots[0].hits;
+        hero.attack=0;step(1/120);
+        return shots.length===6 && shots[3].hits!==oldHits;
+    })""")
+    assert p.evaluate("""() => {
+        resetRun(0);nextWave();foes=[];hero.shadow=hero.echo=true;
+        spawn('lord',hero.x+44,hero.y);
+        for(const a of [-.42,.42])spawn('brute',hero.x+210*Math.cos(a),hero.y+210*Math.sin(a));
+        const side=foes.slice(1);
+        for(let i=0;i<42;i++)step(1/120);
+        return side.every(e=>e.hp===e.max-3);
+    }""")
+    assert p.evaluate("""() => {
+        resetRun(0);nextWave();shots=[{x:hero.x,y:hero.y}];hero.charm=1;technique();
+        if(shots.length||hero.recharge!==15)return false;
+        resetRun(1);nextWave();technique();tickArt(.01);
+        if(shots.length!==12||new Set(shots.map(s=>s.hits)).size!==1)return false;
+        resetRun(2);nextWave();dash(0);technique();
+        if(hero.cd||hero.thunder!==5)return false;
+        hero.dash=0;dash(0);
+        if(hero.cd!==.65)return false;
+        hero.charm=2;hero.inv=0;hero.hp=1;damage();
+        if(!hero.revived||hero.hp!==2)return false;
+        hero.inv=0;hero.hp=1;damage();
+        home();return hero.hp===0;
+    }""")
+    p.click('#daily')
+    p.click('#panel .primary')
+    assert p.evaluate("""() => {
+        const before=legacy.jade,runs=stats.runs;
+        if(hero.charm!==-1||duration()!==75)return false;
+        time=25;step(.01);if(hero.phase!==1)return false;
+        time=50;step(.01);if(hero.phase!==2)return false;
+        remaining=.001;step(.01);
+        startDaily();remaining=.001;step(.01);
+        home();return legacy.jade===before+5&&stats.runs===runs&&validSave(snapshot());
+    }""")
+    p.click('#profile')
+    with p.expect_download() as downloaded:
+        p.click('#panel .primary')
+    jade=p.evaluate('legacy.jade')
+    p.evaluate('legacy.jade=0')
+    p.set_input_files('#file',dict(name='bad.json',mimeType='application/json',buffer=b'{}'))
+    p.wait_for_function('document.querySelector("#transferNote").textContent.length>0')
+    p.set_input_files('#file',downloaded.value.path())
+    p.get_by_text("Заменить прогресс",exact=True).click(timeout=2500)
+    p.reload()
+    assert p.evaluate('legacy.jade')==jade
+    assert p.evaluate("history4.length===2 && history4[0].reason==='Контакт' && history4[1].wave===25")
+    p.click('#scores')
+    p.get_by_text('Журнал забегов',exact=True).click()
+    assert p.locator('#logEntries p').count()==2
+    p.keyboard.press('Escape')
+    p.click('#dojo')
+    assert p.locator('.duel').count()==5
+    p.locator('.duel').last.click()
+    assert p.evaluate("""() => {
+        const before=JSON.stringify(snapshot()),n=history4.length;
+        if(!hero.practice||totalWave()!==25)return false;
+        for(const i of [1,2,4]){
+          practice(i);
+          const boss=foes[0];hero.shield=false;hero.inv=0;
+          const hp=hero.hp;
+          castSpirit(boss);
+          if(boss.cast.lines.length!==[0,3,0,0,2][i])return false;
+          draw();moveSpirit(boss,1.41);
+          if(i===2 ? shots.length!==6 : hero.hp!==hp-1)return false;
+          boss.hp=boss.max/2;shots=[];castSpirit(boss);draw();
+          if(!boss.cast.second||boss.cast.lines.length!==[0,5,0,0,3][i])return false;
+          hero.inv=2;moveSpirit(boss,1.15);
+          if(i===2 ? shots.length!==9 : hero.hp!==hp-1)return false;
+          hurt(boss,10000,0);step(.01);
+          if(mode!=='result')return false;
+        }
+        practice(1);finish(false,true);
+        return JSON.stringify(snapshot())===before&&history4.length===n;
+    }""")
+    assert p.evaluate("""() => {
+        start();wave=4;const jade=legacy.jade;reward();
+        if(!choices.some(u=>rarity(u[1])===3))return false;
+        const old=choices;
+        document.querySelector('.reroll').click();
+        if(choices.some(u=>old.includes(u))||legacy.jade!==jade+1||document.querySelector('.reroll'))return false;
+        resetRun(0);nextWave();hero.hourglass=true;hero.ember=true;hero.wind=true;
+        hero.recharge=10;
+        for(let i=0;i<3;i++){
+          foes=[];hero.x=W/2;hero.y=H/2;
+          for(let j=0;j<3;j++)spawn('brute',hero.x+30,hero.y+10*j);
+          dash(0);if(i===2&&hero.cd!==0)return false;
+          step(1/120);
+          if(hero.cd>0||hero.longest!==i+1||foes[0].burn!==4)return false;
+          hero.dash=0;
+        }
+        if(hero.recharge>4)return false;
+        time+=3;chainDash(hero);
+        return hero.chain===1&&hero.longest===3;
+    }""")
+    p.close()
+
+    m = boot(browser, 390, 844, True)
+    assert m.evaluate('rotated && W>H && field.width>field.height')
+    m.tap('#start')
+    session = m.context.new_cdp_session(m)
+    for action, x in [('touchStart', 90), ('touchMove', 150)]:
+        session.send('Input.dispatchTouchEvent', dict(type=action, touchPoints=[dict(x=130,y=x)]))
+    m.wait_for_function('hero.x > W/2 + 20')
+    session.send('Input.dispatchTouchEvent', dict(type='touchEnd', touchPoints=[]))
+    m.tap('#technique')
+    assert m.evaluate('hero.recharge>0')
+    m.tap('#boost')
+    assert m.evaluate('hero.cd > 0')
+    m.wait_for_selector('#boost.charging', timeout=1500)
+    assert float(m.locator('#boost span').text_content()) > 0
+    m.wait_for_selector('#boost:not(.charging)', timeout=3500)
+    m.set_viewport_size(dict(width=844,height=390))
+    m.wait_for_function("!rotated && mode==='pause' && W>H")
+    m.tap('#panel .primary')
+    m.tap('#stop')
+    assert m.evaluate("mode==='pause'")
+    m.get_by_text("Положение рывка").tap()
+    for action, x, y in [('touchStart',776,277), ('touchMove',80,265)]:
+        session.send('Input.dispatchTouchEvent', dict(type=action,touchPoints=[dict(x=x,y=y)]))
+    session.send('Input.dispatchTouchEvent',dict(type='touchEnd',touchPoints=[]))
+    m.tap('#done')
+    m.wait_for_function("mode==='pause'", timeout=3000)
+    m.reload()
+    m.tap('#start')
+    box=m.locator('#boost').bounding_box()
+    assert abs(box['x']+42-80)<3 and abs(box['y']+42-265)<3, box
+    assert m.evaluate("""() => {
+        chapter=3;wave=1;nextWave();gateIn=0;
+        advanceGate(.01);
+        if(!gate||gate.warning<=0)return false;
+        gate.warning=0;gate.progress=.5;gate.gap=.5;
+        hero.inv=0;advanceGate(0);
+        if(hero.hp!==6)return false;
+        spawn("hunter",hero.x+10,hero.y);
+        const enemy=foes.at(-1);enemy.rush=.2;enemy.a=Math.PI;
+        moveEnemy(enemy,.01);
+        if(!tailwind()||dist(enemy,hero)<70||enemy.rush||hero.hp!==6)return false;
+        hero.y=60;advanceGate(0);advanceGate(0);
+        if(hero.hp!==5)return false;
+        gate.hit=false;dash(0);advanceGate(0);
+        return hero.hp===5;
+    }""")
+    assert m.evaluate("""() => {
+        start();chapter=4;wave=2;nextWave();
+        hero.inv=0;hero.shield=true;damage("test");
+        if(!impact.blocked||hero.hp!==6)return false;
+        hero.inv=0;damage("test");
+        if(impact.blocked||impact.cause!=="test"||hero.hp!==5)return false;
+        for(let i=0;i<3;i++){
+          updateHunt(5,false);
+          hero.x=hunt.x;hero.y=hunt.y;hero.cd=1;
+          updateHunt(0,true);
+          if(hero.cd!==0)return false;
+        }
+        return !hunt&&score===1500&&hero.hp===6;
+    }""")
+    browser.close()
+    assert not errors, errors
+    print('Standalone desktop and touch checks passed')
