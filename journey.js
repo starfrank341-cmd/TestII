@@ -285,6 +285,12 @@ function validSave(save) {
   if (
     save?.format !== "ronin-3" ||
     !l ||
+    (l.stamps !== undefined &&
+      (!Array.isArray(l.stamps) ||
+        l.stamps.length !== 3 ||
+        !l.stamps.every((n) => count(n) && n < 128))) ||
+    !count(l.unlockedThrough ?? 0) ||
+    (l.unlockedThrough ?? 0) >= regions.length ||
     !count(l.jade) ||
     !Array.isArray(l.owned) ||
     !l.owned.every(heroId) ||
@@ -325,6 +331,8 @@ function validSave(save) {
   return (
     cp &&
     typeof cp.id === "string" &&
+    count(cp.origin ?? 0) &&
+    (cp.origin ?? 0) < regions.length &&
     heroId(cp.kind ?? 0) &&
     [cp.charge, cp.score, cp.best, cp.kills, cp.cleared].every(count) &&
     cp.cleared > 0 &&

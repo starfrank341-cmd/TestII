@@ -862,3 +862,26 @@ nav button:hover,
     gap: 5px;
   }
 }
+#panel .destination {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  text-align: left;
+}
+.destination canvas {
+  position: static;
+  height: auto;
+  flex-shrink: 0;
+  width: 27%;
+  border: 1px solid #b58546;
+  border-radius: 4px;
+}
+.destination small {
+  display: block;
+  margin-top: 3px;
+}
+.destination:disabled {
+  filter: grayscale(0.85);
+  opacity: 0.72;
+}

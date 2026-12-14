@@ -8,7 +8,7 @@ const encounters = [
   ["Небесный дракон", "Дракон", "Уйди со всех зелёных лучей"],
 ];
 function encounter() {
-  return chapter % encounters.length;
+  return (chapter + (hero?.origin || 0)) % encounters.length;
 }
 function spiritCell() {
   return [-1, 0, 1, -1, 2][encounter()];

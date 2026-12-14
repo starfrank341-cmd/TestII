@@ -140,6 +140,7 @@ function change(next) {
       "menu",
       "rules",
       "scores",
+      "album",
       "roster",
       "daily",
       "workshop",
@@ -234,6 +235,11 @@ $("#scores").onclick = () =>
           "</table>"
       : "<p>Здесь появятся результаты после первого завершённого забега.</p>",
     [
+      [
+        "Альбом странствий · " + collected(legacy.chosen) + "/7",
+        album,
+        "primary",
+      ],
       ["Журнал забегов", showLog],
       ["В меню", home],
     ],
@@ -343,24 +349,6 @@ const upgrades = [
 ];
 // A chapter has four survival waves and one boss. Keep the local wave
 // index for spawn timing and use a continuous number for scores and UI.
-const regions = [
-  { title: "Кленовая роща", boss: "Владыка они" },
-  {
-    title: "Снежный перевал",
-    boss: "Ледяной тэнгу",
-    hint: "Уходи из синих кругов до падения льда.",
-    color: "#125c92",
-  },
-  {
-    title: "Огненный храм",
-    boss: "Демон пепла",
-    hint: "Из огненных кругов разлетаются искры. Проходи сквозь них рывком.",
-    color: "#bf390d",
-  },
-];
-function region(index = chapter) {
-  return regions[index ? 1 + ((index - 1) % 2) : 0];
-}
 function totalWave() {
   return chapter * 5 + wave;
 }
@@ -431,6 +419,9 @@ try {
       saved.time,
     ].every((v) => Number.isFinite(v) && v >= 0) &&
     Number.isInteger(saved.cleared) &&
+    Number.isInteger(saved.origin ?? 0) &&
+    (saved.origin ?? 0) >= 0 &&
+    (saved.origin ?? 0) < regions.length &&
     saved.cleared > 0 &&
     saved.skills.length === saved.cleared * 4
   ) {
@@ -442,6 +433,7 @@ function suspendRun() {
   const save = {
     id: runId,
     kind: hero.kind,
+    origin: hero.origin,
     charm: hero.charm,
     revived: !!hero.revived,
     longest: hero.longest,
@@ -476,6 +468,7 @@ $("#continue").onclick = () => {
   updateContinue();
   resetRun(data.kind === 1 || data.kind === 2 ? data.kind : 0);
   runId = data.id;
+  hero.origin = data.origin ?? 0;
   chapter = cleared = data.cleared;
   time = data.time;
   score = data.score;
@@ -496,6 +489,9 @@ $("#continue").onclick = () => {
 
 function passage() {
   cleared++;
+  const stamp = recordStop();
+  hero.badges = collected(hero.kind);
+  saveLegacy();
   score += 2000 + hero.hp * 100;
   chime();
   saveRun();
@@ -507,7 +503,9 @@ function passage() {
       legacy.jade +
       " ◆</p><p>" +
       bossName() +
-      " · Победа записана.</p><p><b>Глава " +
+      " · " +
+      stamp +
+      "</p><p><b>Глава " +
       (chapter + 2) +
       " · " +
       next.title +
@@ -614,6 +612,18 @@ try {
   persistent = false;
 }
 function saveLegacy() {
+  // Pre-album records prove a chapter was reached, not who beat its boss.
+  if (legacy.stamps === undefined) {
+    legacy.stamps = [0, 0, 0];
+    legacy.unlockedThrough = Math.min(
+      6,
+      Math.max(
+        checkpoint?.cleared || 0,
+        ...records.map((r) => Math.floor((r.wave - 1) / 5)),
+        0,
+      ),
+    );
+  }
   try {
     localStorage.roninLegacy = JSON.stringify(legacy);
   } catch {
@@ -623,11 +633,7 @@ function saveLegacy() {
 }
 saveLegacy();
 function paintPortrait(ctx, id, height, y) {
-  const img = $("#heroes");
-  if (id && img.naturalWidth) {
-    const w = (height * 500) / 367;
-    ctx.drawImage(img, id === 1 ? 0 : 600, 0, 500, 367, -w / 2, y, w, height);
-  } else if (atlas.naturalWidth) sprite(ctx, "hero", height, y);
+  friend(ctx, id, 0, height, y + height);
 }
 function showRoster() {
   dialog(
@@ -674,6 +680,7 @@ function showRoster() {
       })
       .concat([
         ["Начать забег", start, "primary"],
+        ["Альбом странствий", album],
         ["Эволюции", () => showPaths(showRoster)],
       ]),
     home,
@@ -904,6 +911,8 @@ function resetRun(kind = legacy.chosen) {
   chapter = cleared = time = wave = score = kills = best = serial = 0;
   hero = {
     kind,
+    origin: 0,
+    badges: collected(kind),
     charm: legacy.equipped ?? -1,
     recharge: 0,
     longest: 0,
@@ -977,6 +986,7 @@ function nextWave() {
     swings: 0,
     springUsed: false,
   });
+  if (wave === 1 && (hero.origin || chapter)) announce(region().hint);
   resume();
   tone(130, 46, 0.55, 0.18);
   if (wave === 5) {
@@ -1057,6 +1067,7 @@ addEventListener("keydown", (e) => {
       [
         "rules",
         "scores",
+        "album",
         "result",
         "roster",
         "daily",
@@ -1893,53 +1904,55 @@ function gainSparks(count) {
   }
 }
 function updateStrikes(dt) {
-  const ice = hero.day || chapter % 2 === 1;
-  strikeIn -= dt;
-  if (strikeIn <= 0) {
-    const boss = wave === 5;
-    const count = ice ? (boss ? 5 : 3) : boss ? 2 : 1;
-    const angle = rnd(0, TAU);
-    for (let i = 0; i < count; i++) {
-      const offset = ice ? (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 126 : i * 190;
-      const windup = 1.1 + i * 0.09;
-      hazards.push({
-        x: hero.x + offset * Math.cos(angle),
-        y: hero.y + offset * Math.sin(angle),
-        r: ice ? 77 : 62,
-        left: windup,
-        windup,
-      });
-    }
-    strikeIn = (boss ? 3.5 : 5.1) - Math.min(1.3, chapter * 0.13);
-    tone(294, 587, 0.35, 0.035);
-  }
+  if ((strikeIn -= dt) <= 0) forecast();
   for (const z of hazards) {
     z.left -= dt;
     if (z.left > 0) continue;
-    if (dist(z, hero) < z.r) damage("Стихия");
-    burst(z.x, z.y, region().color, 24);
-    if (!ice) volley(z, 8, 138);
+    if (dist(z, hero) < z.r) {
+      if (z.gift) {
+        hero.cd = 0;
+        label(hero.x, hero.y - 48, "Рывок готов!");
+        chime();
+      } else damage("Стихия");
+    }
+    burst(
+      z.x,
+      z.y,
+      z.gift ? "#0ac495" : hero.day ? regions[1].color : region().color,
+      12,
+    );
+    if (!hero.day && region().id === 2) volley(z, 8, 138);
     tone(140, 46, 0.24, 0.055);
   }
   hazards = hazards.filter((z) => z.left > 0);
 }
 function paintStrikes() {
-  const ice = hero.day || chapter % 2 === 1;
+  const ice = hero.day || region().id === 1;
   c.fillStyle = ice ? "#c3edf912" : "#ff793510";
   c.fillRect(-6, -6, W + 12, H + 12);
   for (let i = 0; i < 60; i++) {
     const x = (i * 371 + 20 * Math.sin(i + time)) % W;
     const y = (i * 71 + time * (42 + (i % 5) * 11)) % H;
-    oval(c, ice ? "#ffffffca" : "#ce320d88", x, ice ? y : H - y, (i % 3) + 1);
+    oval(
+      c,
+      ice ? "#ffffffca" : region().color + "77",
+      x,
+      ice ? y : H - y,
+      (i % 3) + 1,
+    );
   }
   for (const z of hazards) {
-    const color = region().color;
+    const color = z.gift
+      ? "#00876b"
+      : hero.day
+        ? regions[1].color
+        : region().color;
     oval(c, color + "66", z.x, z.y, z.r);
     ring(z.x, z.y, z.r, "#fff9de", 8);
     ring(z.x, z.y, z.r, color, 3);
     ring(z.x, z.y, (z.r * z.left) / z.windup, color, 4);
     oval(c, color, z.x, z.y, 19);
-    text("!", z.x, z.y, 28, white);
+    text(z.gift ? "»" : "!", z.x, z.y, 28, white);
   }
 }
 
@@ -1970,7 +1983,7 @@ function step(dt) {
     spawn("monk");
     formation++;
   }
-  if (!chapter && wave === 1 && time > 4.5 + formation * 7) {
+  if (!chapter && !hero.origin && wave === 1 && time > 4.5 + formation * 7) {
     // A line of spirits invites the player to chain their first dash.
     const a = aim(hero, { x: W / 2, y: H / 2 });
     const dir =
@@ -1983,6 +1996,8 @@ function step(dt) {
         hero.y + Math.sin(dir) * r,
       );
     }
+    if (!hero.longest && formation === 0)
+      hero.lesson = { target: foes.at(-3), until: time + 1.55 };
     formation++;
   }
   if (spawnIn <= 0 && foes.length < 65) {
@@ -2041,6 +2056,7 @@ function step(dt) {
         hurt(e, h.force + (h.storm ? 3 : 0), 210, true);
         shake = 4;
         if (h.hits.size === 3) {
+          if (!h.longest) h.lessonWon = time + 1.25;
           chainDash(h);
           if (h.blizzard) {
             h.slow = 3;
@@ -2121,7 +2137,8 @@ function step(dt) {
   classSkills(dt, rushing);
   updateHunt(dt, rushing);
   advanceGate(dt);
-  if ((chapter && wave !== 5) || (hero.day && time >= 25)) updateStrikes(dt);
+  if ((region().id && wave !== 5) || (hero.day && time >= 25))
+    updateStrikes(dt);
   const slow = dt * (h.slow > 0 ? 0.46 : 1);
   for (const s of shots) {
     const t = s.hits ? dt : slow;
@@ -2228,13 +2245,14 @@ function leaf(ctx, x, y, r, a, color) {
   ctx.restore();
 }
 const atlas = document.querySelector("#cast");
-const backdrops = ["maple", "snow", "fire", "moon"].map((id) =>
-  document.getElementById(id),
-);
+const backdrops = [
+  ...regions.map((r) => (typeof r.map === "string" ? r.map : "lands")),
+  "moon",
+].map((id) => document.getElementById(id));
 let cachedMap;
 function landscape() {
-  const map = backdrops[hero?.day ? 3 : !chapter ? 0 : chapter % 2 ? 1 : 2];
-  cachedMap = map;
+  const map = backdrops[stopIndex()];
+  cachedMap = stopIndex();
   paper.width = field.width;
   paper.height = field.height;
   const w = paper.width,
@@ -2247,21 +2265,21 @@ function landscape() {
   }
   // Mirror the courtyard between fixed architectural borders on narrow screens.
   const sw = map.naturalWidth,
-    sh = map.naturalHeight;
+    [sy, sh] = mapSlice(map, cachedMap);
   const scale = Math.min(h, (sh * w) / sw);
   const top = Math.round(scale * 0.26),
     bottom = Math.round(scale * 0.21);
   const count = h > w * 1.14 ? 3 : 1;
   const row = (h - top - bottom) / count;
-  g.drawImage(map, 0, 0, sw, sh * 0.26, 0, 0, w, top + 1);
+  g.drawImage(map, 0, sy, sw, sh * 0.26, 0, 0, w, top + 1);
   for (let i = 0; i < count; i++) {
     g.save();
     g.translate(0, top + i * row + (i % 2 ? row : 0));
     if (i % 2) g.scale(1, -1);
-    g.drawImage(map, 0, sh * 0.26, sw, sh * 0.53, 0, -0.5, w, row + 1);
+    g.drawImage(map, 0, sy + sh * 0.26, sw, sh * 0.53, 0, -0.5, w, row + 1);
     g.restore();
   }
-  g.drawImage(map, 0, sh * 0.79, sw, sh * 0.21, 0, h - bottom, w, bottom);
+  g.drawImage(map, 0, sy + sh * 0.79, sw, sh * 0.21, 0, h - bottom, w, bottom);
   const veil = g.createRadialGradient(
     w / 2,
     h / 2,
@@ -2277,13 +2295,9 @@ function landscape() {
   g.fillRect(0, 0, w, h);
 }
 function atmosphere() {
-  if (
-    !cachedMap ||
-    cachedMap !== backdrops[hero?.day ? 3 : !chapter ? 0 : chapter % 2 ? 1 : 2]
-  )
-    landscape();
+  if (cachedMap !== stopIndex()) landscape();
   c.drawImage(paper, -4, -4, W + 8, H + 8);
-  if (chapter) return;
+  if (stopIndex()) return;
   for (const [x, y, size, v] of leaves) {
     const t = time * v;
     leaf(
@@ -2360,6 +2374,7 @@ function warrior(h) {
   c.translate(h.x, h.y);
   c.scale(h.face, 1);
   if (h === hero) {
+    decorations();
     oval(c, "#00665584", 0, 15, 37, 15);
     ring(0, -8, 39, "#033532", 6);
     ring(0, -8, 39, "#56ffdc", 3);
@@ -2501,7 +2516,8 @@ function paintFx(f) {
     oval(c, "#ee471b44", 0, 0, r);
     ring(0, 0, r, red, 10);
     ring(0, 0, r * 0.91, white, 8);
-  } else {
+  } else if (f.kind === "cut" && hero.kind) magicSwing(f, t);
+  else {
     c.rotate(f.a + 5 * t);
     c.globalAlpha = 1 - t * t;
     const r = f.r * (0.75 + 0.28 * Math.sqrt(t));
@@ -2670,7 +2686,7 @@ function hud() {
         ? "Лунный дозор"
         : wave === 5
           ? bossName()
-          : wave === 1 && chapter
+          : wave === 1 && (chapter || hero.origin)
             ? region().title
             : "Волна " + totalWave(),
       W / 2,
@@ -2691,13 +2707,22 @@ function hud() {
           (hero.charm === 3 ? 2 : 3) +
           " · Призови кицунэ";
     const y = touch ? H - 41 : small ? H - 137 : H - 44;
-    const w = noticeTime > 0 ? 420 : 270;
+    const w =
+      noticeTime > 0 ? Math.min(W - 180, Math.max(420, msg.length * 10)) : 270;
     strip(W / 2 - w / 2 - 14, y - 20, w + 28, 43);
-    text(msg, W / 2, y, 16, "#ffda82");
+    text(msg, W / 2, y, Math.min(16, (w * 1.61) / msg.length), "#ffda82");
   }
-  if (!chapter && wave === 1 && time < 11 && noticeTime <= 0) {
-    const msg =
-      time > 5
+  if (
+    !chapter &&
+    !hero.origin &&
+    wave === 1 &&
+    time < 11 &&
+    noticeTime <= 0 &&
+    (!hero.longest || time < hero.lessonWon)
+  ) {
+    const msg = hero.longest
+      ? "Отлично! Рывок снова готов"
+      : time > 4.5
         ? "Рывок через троих — ещё рывок!"
         : touch
           ? "Веди пальцем для движения  ·  » Рывок"
@@ -2716,9 +2741,26 @@ function draw() {
   atmosphere();
   if (eclipse()) {
     for (const e of foes) if (e.type === "lord") drawEclipse(e);
-  } else if (chapter || hero.day) paintStrikes();
+  } else if (region().id || hero.day) paintStrikes();
   for (const e of foes) if (e.cast) drawCast(e.cast);
   paintEvents();
+  if (
+    hero.lesson?.until > time &&
+    hero.lesson.target.hp > 0 &&
+    !hero.longest &&
+    hero.cd <= 0
+  ) {
+    c.save();
+    c.translate(hero.x, hero.y);
+    c.rotate(aim(hero, hero.lesson.target));
+    for (let i = 72; i < 175; i += 36) {
+      for (const sign of [-1, 1]) {
+        line(c, "#123533", 9, i, sign * 10, i + 12, 0);
+        line(c, "#76ffce", 4, i, sign * 10, i + 12, 0);
+      }
+    }
+    c.restore();
+  }
   for (const o of drops) {
     const r = 6 + Math.sin(time * 7 + o.x);
     oval(c, "#e7441644", o.x, o.y, r + 4);

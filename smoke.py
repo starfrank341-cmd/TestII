@@ -313,7 +313,7 @@ with sync_playwright() as app:
     }""")
     # Intro, victory and defeat use a separate clock and allow skipping.
     assert p.evaluate("""() => {
-        if(!['action','stride','march'].every(id=>document.getElementById(id).naturalWidth===1200))return false;
+        if(!['friends','sprint','march','lands'].every(id=>document.getElementById(id).naturalWidth>0))return false;
         practice(2);
         if(scene?.kind!=='intro'||mode!=='scene')return false;
         const before=time;sceneFrame(.24);drawScene();
@@ -409,6 +409,57 @@ with sync_playwright() as app:
           if(hero.cd!==0)return false;
         }
         return !hunt&&score===1500&&hero.hp===6;
+    }""")
+    # Rotated routes keep chapter difficulty, save the origin and use unique hazards.
+    a = boot(browser, 980, 490, True)
+    a.tap('#scores')
+    a.get_by_text("Альбом странствий", exact=False).tap()
+    assert a.locator('.destination:disabled').count() == 6
+    assert a.evaluate("""() => {
+        if(!validSave(snapshot()))return false;
+        for(let i=0;i<7;i++){
+            resetRun(0);hero.origin=i;nextWave();draw();
+            if(stopIndex()!==i||cachedMap!==i||totalWave()!==1)return false;
+            strikeIn=0;
+            if(i)updateStrikes(.01);
+            if(hazards.length!==[0,3,1,5,8,7,4][i])return false;
+            if(i===6){
+                const gift=hazards.find(z=>z.gift);
+                hero.x=gift.x;hero.y=gift.y;hero.cd=2;hero.inv=0;
+                updateStrikes(1.6);
+                if(hero.cd||hero.hp!==6)return false;
+            }
+            recordStop();recordStop();
+            if(collected(0)!==i+1||!unlocked((i+1)%7))return false;
+        }
+        const invalid=structuredClone(snapshot());invalid.legacy.stamps[1]=128;
+        if(validSave(invalid))return false;
+        saveLegacy();album();return true;
+    }""")
+    a.locator('.destination').last.tap()
+    assert a.evaluate('hero.origin===6 && hero.badges===7 && wave===1')
+    a.evaluate("""() => {
+        hero.skills=Array.from(skillRegistry.keys()).slice(0,4);
+        wave=5;reward();suspendRun();
+    }""")
+    a.reload()
+    a.tap('#continue')
+    assert a.evaluate('chapter===1 && hero.origin===6 && stopIndex()===0 && collected(0)===7')
+    assert a.evaluate("""() => {
+        for(let k=0;k<3;k++){
+          resetRun(k);wave=4;nextWave();beginScene("victory");
+          for(let i=0;i<24;i++){scene.age=scene.duration*i/24;drawScene()}
+          const jade=legacy.jade;skipScene();skipScene();
+          if(legacy.jade!==jade+3||mode!=="passage")return false;
+        }
+        return true;
+    }""")
+    assert a.evaluate("""() => {
+        const old=structuredClone(snapshot());
+        delete old.legacy.stamps;delete old.legacy.unlockedThrough;
+        old.records=[{wave:23,score:7400,best:1,time:441,win:true}];
+        old.checkpoint=null;
+        return restore(old)&&unlocked(4)&&!unlocked(5)&&collected(0)===0;
     }""")
     browser.close()
     assert not errors, errors

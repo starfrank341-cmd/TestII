@@ -58,7 +58,7 @@ function portraitBadge(id, x, y, r) {
   c.beginPath();
   c.arc(0, 0, r - 2, 0, TAU);
   c.clip();
-  c.translate(-r * 0.36, -r * 1.14);
+  c.translate(-r * 0.10, -r * 1.09);
   paintPortrait(c, id, r * 2.9, 0);
   c.restore();
 }

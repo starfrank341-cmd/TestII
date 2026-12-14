@@ -1,62 +1,158 @@
 "use strict";
 const quietMotion = matchMedia("(prefers-reduced-motion: reduce)");
-// Coordinates in a normalized 800 x 400 atlas. Preserve the baseline as poses change.
-const strides = [
-  [0, 133, 267, 400, 535, 670, 800],
-  [0, 134, 269, 399, 536, 671, 800],
-  [0, 133, 269, 400, 534, 668, 800],
-];
-const actions = [
-  [0, 127, 277, 407, 537, 664, 800],
-  [0, 132, 275, 408, 533, 658, 800],
-  [0, 131, 274, 405, 535, 661, 800],
-];
-function pose(ctx, id, action, index, height, feet) {
-  const img = document.getElementById(action ? "action" : "stride");
-  if (!img.naturalWidth) return paintPortrait(ctx, id, height, feet - height);
-  const columns = (action ? actions : strides)[id];
-  const x = columns[index],
-    w = columns[index + 1] - x;
-  const rows = action ? [0, 135, 263, 400] : [0, 131, 262, 400];
-  const y = rows[id],
-    h = rows[id + 1] - y;
-  const factor = img.naturalWidth / 800;
-  const s = height / 112;
-  const ground = action ? [127, 255, 391][id] : [120, 254, 390][id];
-  const anchor = action && index === 1 ? 0.44 : 0.5;
+// Fixed foot anchors in the two transparent atlases.
+function friend(ctx, id, frame, height, feet) {
+  const img = $("#friends");
+  if (!img.naturalWidth) return;
+  const y = [0, 360, 717][id],
+    base = [358, 716, 1080][id];
+  const s = height / [350, 352, 363][id];
   ctx.drawImage(
     img,
-    x * factor,
-    y * factor,
-    w * factor,
-    h * factor,
-    -w * anchor * s,
-    feet - (ground - y) * s,
-    w * s,
-    h * s,
+    frame * 362,
+    y,
+    362,
+    base - y + 1,
+    -181 * s,
+    feet - (base - y) * s,
+    362 * s,
+    (base - y + 1) * s,
+  );
+}
+function sprint(ctx, id, frame, height, feet) {
+  const img = $("#sprint");
+  if (!img.naturalWidth) return friend(ctx, id, 0, height, feet);
+  const s = height / 270;
+  ctx.drawImage(
+    img,
+    frame * 296,
+    [0, 296, 592][id],
+    294,
+    294,
+    -147 * s,
+    feet - 281 * s,
+    294 * s,
+    294 * s,
   );
 }
 function heroMotion(ctx, h) {
   const id = hero.kind,
-    trail = h !== hero;
-  if (trail || h.dash > 0) {
-    pose(ctx, id, true, 1, 74, 22);
-  } else if (h.hp <= 0) {
-    pose(ctx, id, true, 5, 78, 24);
-  } else if (h.recoil > 0) {
-    ctx.translate(-6 * Math.sin((h.recoil / 0.21) * Math.PI), 0);
-    pose(ctx, id, true, 3, 78, 24);
+    motion = !quietMotion.matches;
+  if (h !== hero || h.dash > 0) {
+    if (id === 1) sprint(ctx, id, 5, 71, 21);
+    else sprint(ctx, id, 4, 74, 24);
+  } else if (h.hp <= 0 || h.recoil > 0) {
+    friend(ctx, id, 1, 74, 24);
   } else if (h.swing > 0) {
-    const f = h.swing > 0.18 ? 1 : h.swing > 0.065 ? 2 : 0;
-    ctx.translate(f === 1 ? 7 : 0, 0);
-    pose(ctx, id, true, f, 79, 24);
+    const t = clamp(1 - h.swing / 0.26, 0, 1),
+      swing = motion ? Math.sin(t * Math.PI) : 0;
+    if (id === 0) {
+      ctx.translate(7 * swing, 0);
+      ctx.rotate(0.13 * swing);
+      sprint(ctx, id, t < 0.22 ? 4 : 5, 73, 24);
+    } else if (id === 1) {
+      sprint(ctx, id, 5, 72, 24 - 7 * swing);
+      diamond(35, -21 - 7 * swing, 5 + 3 * swing, "#76ffef");
+    } else {
+      ctx.translate(8 * swing, 0);
+      ctx.rotate(-0.16 * swing);
+      sprint(ctx, id, t < 0.55 ? 5 : 4, 74, 24);
+    }
   } else if (h.running) {
-    const f = Math.floor(h.walk * 1.1) % 6;
-    pose(ctx, id, false, f, 77, 24);
+    const f = Math.floor(h.walk * [0.91, 0.8, 1.08][id]) % 4;
+    sprint(ctx, id, f, 73, 24);
   } else {
-    const breath = quietMotion.matches ? 0 : Math.sin(time * 3) * 1.6;
-    paintPortrait(ctx, id, 80 + breath, -54 - breath);
+    const breath = motion ? Math.sin(time * [3, 2.4, 4][id]) * 1.6 : 0;
+    friend(ctx, id, 0, 73 + breath, 24);
   }
+}
+function celebrate(x, y, size, t) {
+  const id = hero.kind,
+    u = clamp((t - 0.29) / 0.71, 0, 1);
+  const part = (a, b) => clamp((u - a) / (b - a), 0, 1);
+  const arc = (p) => 4 * p * (1 - p);
+  const color = ["#ffb341", "#69ffff", "#e4a4ff"][id];
+  const ground = y + size * 0.35;
+  c.save();
+  c.translate(x, ground);
+  c.scale(size / 380, size / 380);
+  oval(c, "#24141b77", 0, 0, 105, 14);
+  if (t < 0.29) {
+    const wind = clamp(t / 0.16, 0, 1);
+    if (id === 0) {
+      c.translate(-125 + 118 * wind, 0);
+      sprint(c, 0, wind < 1 ? 4 : 5, 215, 0);
+    } else if (id === 1) {
+      sprint(c, 1, 5, 218, -32 * wind);
+      for (let i = 0; i < 6; i++)
+        diamond(
+          88 * Math.cos(t * 10 + (i * TAU) / 6),
+          -140 + 80 * Math.sin(t * 10 + (i * TAU) / 6),
+          8,
+          color,
+        );
+    } else {
+      c.translate(100 - 110 * wind, 0);
+      c.scale(-1, 1);
+      sprint(c, 2, 4, 220, 0);
+    }
+  } else if (id === 0) {
+    // Recover, stand, bow from the feet, then look back up.
+    const bow = Math.sin(Math.PI * part(0.34, 0.91)) ** 2;
+    const stand = part(0.1, 0.32);
+    c.rotate(bow * 0.31);
+    friend(c, 0, u < 0.19 || bow > 0.76 ? 1 : 0, 218 + 22 * stand, 0);
+  } else if (id === 1) {
+    const p = part(0.12, 0.83),
+      lift = arc(p);
+    const orbit = (front) => {
+      for (let j = 0; j < 10; j++) {
+        const a = (j * TAU) / 10 + u * 7;
+        if (Math.sin(a) > 0 !== front) continue;
+        const dx = 145 * Math.cos(a),
+          dy = -83 - 95 * lift + 42 * Math.sin(a) - dx * 0.32;
+        diamond(dx, dy, 5 + 6 * lift, color);
+        diamond(dx, dy, 3, "#fffde6");
+      }
+    };
+    orbit(false);
+    c.save();
+    c.translate(20 * Math.sin(TAU * p), -78 * lift);
+    c.rotate(-0.15 * Math.sin(TAU * p));
+    friend(c, 1, u < 0.12 ? 1 : u < 0.83 ? 2 : u < 0.9 ? 3 : 0, 230, 0);
+    c.restore();
+    orbit(true);
+  } else {
+    const p = part(0.13, 0.69),
+      lift = arc(p);
+    if (p > 0 && p < 1) {
+      c.translate(0, -95 - 104 * lift);
+      c.rotate(TAU * p);
+      friend(c, 2, p < 0.26 || p > 0.74 ? 2 : 1, 205, 96);
+    } else {
+      if (u > 0.69) {
+        const k = part(0.69, 0.94);
+        c.globalAlpha = 1 - k;
+        for (const d of [-1, 1])
+          line(
+            c,
+            color,
+            5,
+            0,
+            0,
+            d * 94,
+            -38 * k,
+            d * 84,
+            -60 * k,
+            d * 160,
+            -140 * k,
+          );
+        c.globalAlpha = 1;
+      }
+      friend(c, 2, u < 0.76 ? 1 : 3, 237, 0);
+    }
+  }
+  c.restore();
 }
 function dissolve(f, t) {
   const e = f.actor;
@@ -75,7 +171,7 @@ function beginScene(kind) {
   scene = {
     kind,
     age: 0,
-    duration: kind === "intro" ? 1.5 : kind === "victory" ? 1.28 : 0.97,
+    duration: kind === "intro" ? 1.5 : kind === "victory" ? 2.28 : 0.97,
   };
   change("scene");
   acc = 0;
@@ -83,8 +179,23 @@ function beginScene(kind) {
     tone(109, 49, 0.55, 0.13, "triangle");
     tone(220, 330, 0.66, 0.05, "sine", 0.14);
   } else if (kind === "victory") {
-    tone(900, 65, 0.25, 0.12, "triangle", 0.13);
-    tone(147, 73, 0.56, 0.11, "triangle", 0.24);
+    tone(900, 65, 0.25, 0.12, "triangle", 0.29);
+    tone(147, 73, 0.56, 0.11, "triangle", 0.39);
+    const chord = [
+      [330, 494, 660],
+      [523, 659, 784, 1047],
+      [392, 784, 587, 1175],
+    ][hero.kind];
+    chord.forEach((hz, i) =>
+      tone(
+        hz,
+        hz * 1.005,
+        0.34,
+        0.055,
+        "sine",
+        0.86 + i * [0.23, 0.14, 0.12][hero.kind],
+      ),
+    );
   } else tone(240, 58, 0.65, 0.085);
 }
 function resolveScene(kind) {
@@ -184,14 +295,8 @@ function drawScene() {
   if (fallen) {
     c.save();
     c.translate(x, y);
-    pose(
-      c,
-      hero.kind,
-      true,
-      t < 0.18 ? 3 : t < 0.55 ? 4 : 5,
-      size * 0.72,
-      size * 0.3,
-    );
+    c.rotate(-0.29 * t);
+    friend(c, hero.kind, t < 0.22 ? 0 : 1, size * 0.64, size * 0.3);
     c.restore();
   } else if (entry) {
     sceneBoss(
@@ -200,7 +305,7 @@ function drawScene() {
       size * (0.92 + 0.1 * t),
     );
   } else {
-    const split = ease((t - 0.2) * 1.2);
+    const split = ease((t - 0.16) * 3.4);
     c.save();
     c.globalAlpha = 1 - split;
     for (const side of [-1, 1]) {
@@ -221,24 +326,51 @@ function drawScene() {
       c.globalAlpha = 1 - ease((t - 0.29) * 2.5);
       const length = 1.5 * size;
       for (const [color, weight] of [
-        ["#ff9345", 20],
+        [["#ff9345", "#21dbde", "#a366ff"][hero.kind], 20],
         ["#fffadd", 7],
-      ])
-        line(
-          c,
-          color,
-          weight,
-          x - length / 2,
-          y + length * 0.177,
-          x + length * (slash - 0.5),
-          y - length * 0.354 * (slash - 0.5),
-        );
+      ]) {
+        if (hero.kind === 0) {
+          line(
+            c,
+            color,
+            weight,
+            x - length / 2,
+            y + length * 0.177,
+            x + length * (slash - 0.5),
+            y - length * 0.354 * (slash - 0.5),
+          );
+        } else if (hero.kind === 1) {
+          ring(x, y, size * 0.56 * slash, color, weight * 0.45);
+          for (let j = 0; j < 8; j++) {
+            const angle = (j * TAU) / 8 + t * 2,
+              r = size * slash * (j % 2 ? 0.43 : 0.7);
+            diamond(
+              x + r * Math.cos(angle),
+              y + r * Math.sin(angle),
+              weight * 1.35,
+              color,
+            );
+          }
+        } else {
+          for (const d of [-1, 1])
+            line(
+              c,
+              color,
+              weight,
+              x + d * size * 0.35,
+              y - size * 0.5 * slash,
+              x + d * size * 0.06,
+              y - size * 0.08 * slash,
+              x + d * size * 0.19,
+              y - size * 0.09 * slash,
+              x - d * size * 0.25,
+              y + size * 0.45 * slash,
+            );
+        }
+      }
       c.restore();
     }
-    c.save();
-    c.translate(x + size * (0.32 - 0.55 * split), y + size * 0.28);
-    pose(c, hero.kind, true, t < 0.2 ? 0 : t < 0.39 ? 1 : 2, size * 0.5, 36);
-    c.restore();
+    celebrate(x, y, size, t);
   }
   for (let i = 0; i < 24; i++) {
     const a = i * 2.4,
@@ -370,4 +502,40 @@ function footPose(ctx, e, row) {
     150 * scale,
     height * scale,
   );
+}
+
+// Short-range attacks share a collision radius, but keep the hero's visual language.
+function magicSwing(f, t) {
+  const r = f.r * (0.68 + 0.32 * Math.sqrt(t));
+  c.globalAlpha = 1 - t * t;
+  c.rotate(f.a);
+  if (hero.kind === 1) {
+    ring(0, 0, r, "#087c80", 6);
+    ring(0, 0, r, "#bafff7", 3);
+    for (let j = 0; j < 6; j++) {
+      const a = (j * TAU) / 6 + t * 1.4;
+      const x = r * Math.cos(a),
+        y = r * Math.sin(a);
+      diamond(x, y, 10, "#086776");
+      diamond(x, y, 6, "#d1fff6");
+    }
+  } else {
+    for (let j = 0; j < 3; j++) {
+      c.rotate(TAU / 3);
+      const pts = [
+        0.24 * r,
+        0,
+        0.68 * r,
+        -0.32 * r,
+        0.55 * r,
+        -0.13 * r,
+        r,
+        -0.21 * r,
+        0.75 * r,
+        0.08 * r,
+      ];
+      line(c, "#672ca1", 9, ...pts);
+      line(c, "#f8e8ff", 4, ...pts);
+    }
+  }
 }
