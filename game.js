@@ -345,7 +345,7 @@ const upgrades = [
   [
     "影",
     "Тень ронина",
-    "При ударе тень летит в сторону врага, пронзая строй",
+    "Одна сквозная тень вперёд. У Аи летит со сферой и бьёт только вдали.",
     () => (hero.shadow = true),
   ],
   [
@@ -371,7 +371,7 @@ const advanced = [
   [
     "鏡",
     "Зеркало",
-    "При каждом ударе по врагам тень летит в обратную сторону",
+    "Добавляет тень назад. У Аи летит со сферой и бьёт только вдали.",
     () => (hero.mirror = true),
   ],
   [
@@ -791,20 +791,41 @@ function classSkills(dt, rushing) {
         spirit: true,
         power: h.power + 1,
       });
+      shadowVolley(h, a);
       h.orb = h.rate;
       h.swing = 0.26;
       if (!rushing) h.face = Math.cos(a) > 0 ? 1 : -1;
     }
   }
-  if (h.kind === 2 && rushing && h.dash <= 0) {
-    for (const e of foes
-      .filter((e) => e.hp > 0 && dist(h, e) < 200)
-      .sort((a, b) => dist(h, a) - dist(h, b))
-      .slice(0, 3)) {
-      effect("bolt", h.x, h.y, 0.23, { dx: e.x - h.x, dy: e.y - h.y });
-      hurt(e, h.thunder > 0 ? 8 : 4, 125);
-    }
+  if (h.kind === 2 && rushing && h.dash <= 0) lightning(h);
+}
+function lightning(h) {
+  const charged = h.thunder > 0;
+  const radius = charged ? 275 : 200;
+  const power = charged ? Math.min(20, 10 + chapter * 2) : 4;
+  for (const e of foes
+    .filter((e) => e.hp > 0 && dist(h, e) < radius)
+    .sort((a, b) => dist(h, a) - dist(h, b))
+    .slice(0, 3)) {
+    effect("bolt", h.x, h.y, 0.23, { dx: e.x - h.x, dy: e.y - h.y });
+    hurt(e, power, 125, charged);
   }
+}
+function shadowVolley(h, a) {
+  if (!h.shadow && !h.mirror) return;
+  const hits = new Set();
+  const offsets = h.echo ? [0, -0.42, 0.42] : h.shadow ? [0] : [];
+  if (h.mirror) offsets.push(Math.PI);
+  for (const offset of offsets)
+    shots.push({
+      x: h.x,
+      y: h.y,
+      vx: 620 * Math.cos(a + offset),
+      vy: 620 * Math.sin(a + offset),
+      hits,
+      // Aya's shadows must travel out of melee range before dealing damage.
+      safeTravel: h.kind === 1 ? 120 : 0,
+    });
 }
 
 function reward() {
@@ -828,14 +849,18 @@ function offerSkills(replace) {
       legacy.jade +
       " ◆</p>" +
       (choices.some((u) => paths.some((p) => p.pair.includes(u[1])))
-        ? '<small class="evoHelp">Эволюция — бонус за два усиления в одном забеге. Карточка со звездой завершает пару.</small>'
+        ? '<small class="evoHelp">Уникальные карты берутся один раз. ★ завершает пару и открывает эволюцию.</small>'
         : ""),
     [
       ...choices.map(([icon, name, desc, apply]) => [
         "<i>" +
           icon +
           "</i><span>" +
-          rarityBadge(name) +
+          (mastery.some((u) => u[1] === name)
+            ? '<small class="tier t0">Суммируется · ×' +
+              (1 + hero.skills.filter((n) => n === name).length) +
+              "</small>"
+            : rarityBadge(name)) +
           "<b>" +
           name +
           "</b><small>" +
@@ -1074,6 +1099,16 @@ function movement() {
   }
   const l = Math.hypot(x, y) || 1;
   return [x / l, y / l];
+}
+// Include the start of the step, even on a dash away from an enemy.
+function crossesDash(e, x, y, h) {
+  const dx = h.x - x,
+    dy = h.y - y;
+  const length2 = dx * dx + dy * dy;
+  const t = length2
+    ? clamp(((e.x - x) * dx + (e.y - y) * dy) / length2, 0, 1)
+    : 0;
+  return Math.hypot(e.x - x - t * dx, e.y - y - t * dy) < e.r + 32;
 }
 function dash(a) {
   const h = hero;
@@ -1749,10 +1784,20 @@ function hurt(e, power, push, pierce = false, drop = true) {
   if (e.hp <= 0) return;
   if (e.armored) {
     if (!pierce) {
-      e.flash = 0.12;
+      if (!(e.blockUntil > time)) {
+        e.blockUntil = time + 1.6;
+        label(
+          clamp(e.x, 90, W - 90),
+          Math.max(130, e.y - 44),
+          "Щит · рывок!",
+          "#196ead",
+        );
+      }
+      burst(e.x, e.y, "#196ead", 3);
       return;
     }
     e.armored = false;
+    label(e.x, e.y - 36, "Пробит!", "#196ead");
     burst(e.x, e.y, "#196ead");
   }
   e.hp -= power;
@@ -2120,7 +2165,11 @@ function step(dt) {
   if (h.running) h.walk += (travel * TAU) / [66, 60, 62][h.kind];
   if (rushing) {
     for (const e of foes)
-      if (e.hp > 0 && dist(e, h) < e.r + 32 && !h.hits.has(e.id)) {
+      if (
+        e.hp > 0 &&
+        !h.hits.has(e.id) &&
+        crossesDash(e, beforeX, beforeY, h)
+      ) {
         h.hits.add(e.id);
         if (h.ember) {
           e.burn = 4;
@@ -2153,7 +2202,7 @@ function step(dt) {
   } else if (h.attack <= 0) {
     let target = null;
     for (const e of foes)
-      if (dist(h, e) <= h.range + e.r) {
+      if (e.hp > 0 && dist(h, e) <= h.range + e.r) {
         if (!target || dist(e, h) < dist(target, h)) target = e;
         hurt(
           e,
@@ -2179,21 +2228,7 @@ function step(dt) {
       }
       effect("cut", h.x, h.y, 0.24, { a, r: h.range });
       tone(450, 72, 0.17, 0.07, "triangle");
-      // All shadows from this swing share one hit list, including the mirror.
-      if (h.shadow || h.mirror) {
-        const hits = new Set();
-        const offsets = h.echo ? [0, -0.42, 0.42] : h.shadow ? [0] : [];
-        if (h.mirror) offsets.push(Math.PI);
-        for (const offset of offsets) {
-          shots.push({
-            x: h.x,
-            y: h.y,
-            vx: 620 * Math.cos(a + offset),
-            vy: 620 * Math.sin(a + offset),
-            hits,
-          });
-        }
-      }
+      if (h.kind !== 1) shadowVolley(h, a);
     }
   }
   for (const o of drops) {
@@ -2219,6 +2254,7 @@ function step(dt) {
     s.x += s.vx * t;
     s.y += s.vy * t;
     if (s.hits) {
+      if (s.safeTravel > 0 && (s.safeTravel -= 620 * t) > 0) continue;
       for (const e of foes)
         if (!s.hits.has(e.id) && dist(s, e) < e.r + 12) {
           hurt(e, s.power || 3, 95);
@@ -2557,7 +2593,12 @@ function paintFx(f) {
         1.4 + t * 1.3,
       );
   } else if (f.kind === "dissolve") dissolve(f, t);
-  else if (f.kind === "bolt") {
+  else if (f.kind === "starlight") {
+    c.globalAlpha = 1 - t;
+    line(c, "#ffeda1", 5, -20, -70, 0, 0);
+    diamond(0, 0, 20 * (1 - t), "#ffdf55");
+    diamond(0, 0, 11 * (1 - t), white);
+  } else if (f.kind === "bolt") {
     c.globalAlpha = 1 - t;
     for (const [color, w] of [
       ["#5d1688", 8],

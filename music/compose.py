@@ -58,7 +58,7 @@ scores={
   [(0,69,3),(4,67,2),(7,65,3),(11,69,1),(12,72,4)],
   [(0,70,4),(5,67,3),(8,64,3),(11,61,1),(12,57,4)]])
 }
-def render(name,bpm,roots,motifs):
+def render(name,bpm,roots,motifs,route=None):
     beat=60/bpm
     N=round(64*beat*SR)
     mix=np.zeros((N,2))
@@ -69,8 +69,8 @@ def render(name,bpm,roots,motifs):
         split=min(N-i,len(v))
         mix[i:i+split]+=data[:split]
         mix[:len(v)-split]+=data[split:]
-    boss=name=="gate"
-    calm=name in ("dawn","moon")
+    boss=name=="gate" or bool(route and route[2]>=6)
+    calm=name in ("dawn","moon","snow","garden","eclipse")
     for bar in range(16):
         root=roots[bar%8]
         base=root+12 if boss else root
@@ -85,16 +85,18 @@ def render(name,bpm,roots,motifs):
             add(bar,p,"pluck",base+seq[p]+(12 if name=="moon" else 0),(.12 if p%2 else .174)*(.8 if calm else 1),1.6,-.41 if p%2 else .38)
         if not bar%2:
             for j,(p,n,length) in enumerate(motifs[(bar//2)%4]):
-                key=n+(12 if boss else 0)
+                key=n+(12 if boss and not route else 0)
                 if bar>=8 and j==0 and name!="moon":
                     add(bar,p,"bell",key+12,.105,2.4,.35)
-                add(bar,p,"reed" if not boss or bar>=8 else "pluck",key,.19 if not boss else .23,beat*length/2+.065,.1)
+                instrument=route[0] if route and bar<8 else ("reed" if not boss or bar>=8 else "pluck")
+                add(bar,p,instrument,key,.19 if not boss else .23,beat*length/2+.065,.1)
                 if bar>=8:
                     add(bar,p+.07,"pluck",key-12,.16,1.5,-.28)
         if name=="moon" or (name=="dawn" and bar%4==3):
             add(bar,4.5,"bell",base+31,.089,2.3,-.48)
         if name=="dawn" and bar<8:continue
         hits=[0] if calm else [0,3,4.5,6] if boss else [0,3,5.5]
+        if route: hits=route[1]
         for j,p in enumerate(hits):
             add(bar,p,"drum",35 if j==0 else 41,.43 if j==0 else .27,.96,.08*(-1)**j)
         if not calm:
@@ -115,6 +117,7 @@ def render(name,bpm,roots,motifs):
         mix[:,ch]+=tail[:N];mix[:len(tail)-N,ch]+=tail[N:]
     mix=np.tanh(mix*1.12)
     mix*=.145/np.sqrt(np.mean(mix**2))
+    if route: mix*=min(1,.96/np.abs(mix).max())
     assert np.abs(mix).max()<1
     subprocess.run(["ffmpeg","-v","error","-y","-f","s16le","-ar",str(SR),"-ac","2","-i","pipe:0","-b:a","96k",str(OUT/(name+".mp3"))],input=(mix*32767).astype("<i2").tobytes(),check=True)
 if __name__=="__main__":

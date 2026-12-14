@@ -50,6 +50,7 @@ function shadowFigure(id) {
   return silhouettes[id];
 }
 function projectile(s) {
+  if (s.safeTravel > 0) return;
   c.save();
   c.translate(s.x, s.y);
   c.rotate(Math.atan2(s.vy, s.vx));

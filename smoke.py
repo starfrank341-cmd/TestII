@@ -176,8 +176,39 @@ with sync_playwright() as app:
         dash(0);step(1/120);
         return shots.every(s=>s.hits);
     }""")
-    # Isolate shadow damage from Aya's independent orb and ordinary melee.
-    assert p.evaluate("""() => [0,1,2].every(kind=>{
+    # The first dash segment counts even moving away. No double hit.
+    assert p.evaluate("""()=>{
+        resetRun(0);nextWave();foes=[];
+        spawn("brute",hero.x-54,hero.y);
+        const b=foes[0];
+        dash(0);step(1/120);step(1/120);
+        if(b.max-b.hp!==hero.force)return false;
+        resetRun(2);nextWave();foes=[];
+        spawn("guard",hero.x+140,hero.y);
+        const g=foes[0];
+        lightning(hero);lightning(hero);
+        if(g.hp!==g.max||fx.filter(f=>f.msg==="Щит · рывок!").length!==1)return false;
+        technique();
+        if(g.armored||g.hp>0)return false;
+        hero.inv=0;hero.shield=true;
+        const hp=hero.hp;
+        damage();damage();
+        if(hero.shield||hero.hp!==hp)return false;
+        hero.inv=0;damage();damage();
+        return hero.hp===hp-1;
+    }""")
+    # Aya fires shadows on ranged casts. No extra damage at point blank.
+    assert p.evaluate("""()=>[44,240].every(range=>{
+        resetRun(1);nextWave();foes=[];hero.shadow=hero.echo=hero.mirror=true;
+        spawn('lord',hero.x+range,hero.y);
+        const boss=foes[0];boss.wait=99;boss.v=0;
+        for(let i=0;i<54;i++)step(1/120);
+        const shadows=shots.filter(s=>!s.spirit);
+        return shadows.length===4 && new Set(shadows.map(s=>s.hits)).size===1 &&
+            boss.max-boss.hp===(range===44?3:5);
+    })""")
+    # Keep one hit per volley for melee heroes.
+    assert p.evaluate("""() => [0,2].every(kind=>{
         resetRun(kind);nextWave();foes=[];hero.orb=99;
         hero.shadow=hero.echo=true;
         spawn('lord',hero.x+44,hero.y);
@@ -247,7 +278,7 @@ with sync_playwright() as app:
     p.click('#dojo')
     assert p.locator('.duel').count()==7
     p.locator('.duel').nth(4).click()
-    p.wait_for_function("playingTrack?.key==='gate' && playingTrack.node.loop", timeout=5000)
+    p.wait_for_function("playingTrack?.key==='dragon' && playingTrack.node.loop", timeout=5000)
     assert p.evaluate("""() => {
         const before=JSON.stringify(snapshot()),n=history4.length;
         if(!hero.practice||totalWave()!==25)return false;
@@ -570,6 +601,38 @@ with sync_playwright() as app:
     six.reload()
     six.click('#continue')
     assert six.evaluate("veteran()&&hasRelic(6)&&chapter===1")
+    assert six.evaluate("""()=>{
+      legacy.hard=false;legacy.relic=-1;
+      resetRun(1);nextWave();foes=[];hero.star=true;
+      for(let i=0;i<9;i++)spawn("brute",hero.x+40*i,hero.y);
+      technique();draw();
+      if(!foes.every((e,i)=>e.max-e.hp===(i<6?5:0)))return false;
+      for(const depth of [0,2,6]){
+        resetRun(2);chapter=depth;nextWave();foes=[];
+        for(let i=0;i<4;i++)spawn("lord",hero.x+100+i*45,hero.y);
+        technique();draw();
+        if(!foes.every((e,i)=>e.max-e.hp===(i<3?Math.min(20,10+depth*2):0)))return false;
+      }
+      hero.skills=[...upgrades,...advanced,...relics,...legends].map(u=>u[1]);
+      return rollSkills().every(u=>mastery.includes(u));
+    }""")
+    six.evaluate('home()')
+    six.click('#pick')
+    assert six.evaluate("""async()=>{
+      const keys=new Set();
+      for(let i=0;i<7;i++){
+        resetRun();hero.origin=i;nextWave();
+        for(const boss of [false,true]){
+          if(boss){wave=4;nextWave()}
+          const key=boss?bossThemes[i]:areaThemes[i];
+          for(let n=0;n<150&&playingTrack?.key!==key;n++)
+              await new Promise(resolve=>setTimeout(resolve,20));
+          if(playingTrack?.key!==key||playingTrack.node.buffer.duration<20)return false;
+          keys.add(key);
+        }
+      }
+      return keys.size===14;
+    }""")
     browser.close()
     assert not errors, errors
     print('Standalone desktop and touch checks passed')

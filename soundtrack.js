@@ -1,5 +1,28 @@
 "use strict";
+const areaThemes = [
+    "maple",
+    "snow",
+    "fire",
+    "lights",
+    "grove",
+    "pier",
+    "garden",
+  ],
+  bossThemes = ["gate", "tengu", "fox", "eclipse", "dragon", "tide", "spring"];
 const scoresheets = {
+  snow: "music/snow.mp3",
+  fire: "music/fire.mp3",
+  lights: "music/lights.mp3",
+  grove: "music/grove.mp3",
+  pier: "music/pier.mp3",
+  garden: "music/garden.mp3",
+  tengu: "music/tengu.mp3",
+  fox: "music/fox.mp3",
+  eclipse: "music/eclipse.mp3",
+  dragon: "music/dragon.mp3",
+  tide: "music/tide.mp3",
+  spring: "music/spring.mp3",
+
   dawn: "music/dawn.mp3",
   maple: "music/maple.mp3",
   moon: "music/moon.mp3",
@@ -47,8 +70,8 @@ async function syncMusic() {
         : hero?.day
           ? "moon"
           : wave === 5
-            ? "gate"
-            : "maple";
+            ? bossThemes[encounter()]
+            : areaThemes[region().id];
   const level =
     mode === "run"
       ? 0.38

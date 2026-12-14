@@ -14,7 +14,7 @@ const arts = [
   ],
   [
     "Грозовой шаг",
-    "На 5 секунд рывок восстанавливается за 0,65 с, а молнии бьют вдвое сильнее.",
+    "Молния сразу и после рывков в течение 5 с. Пробивает щиты до трёх целей, 10–20 урона. Рывок каждые 0,65 с.",
     "#673696",
   ],
 ];
@@ -105,8 +105,13 @@ function technique() {
   chime();
   announce(arts[h.kind][0]);
   if (h.star) {
-    effect("nova", h.x, h.y, 0.6, { r: Math.hypot(W, H) });
-    for (const e of foes) hurt(e, 12, 120, true);
+    for (const e of foes
+      .filter((e) => e.hp > 0)
+      .sort((a, b) => dist(a, h) - dist(b, h))
+      .slice(0, 6)) {
+      effect("starlight", e.x, e.y, 0.32);
+      hurt(e, 5, 120, true);
+    }
   }
   if (h.kind === 0) {
     effect("moonCut", h.x, h.y, 0.59);
@@ -120,6 +125,7 @@ function technique() {
   } else {
     effect("tempest", h.x, h.y, 0.54);
     h.thunder = 5;
+    lightning(h);
     h.cd = 0;
     burst(h.x, h.y, "#a257ff", 24);
   }
