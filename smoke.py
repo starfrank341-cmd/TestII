@@ -752,6 +752,41 @@ with sync_playwright() as app:
       const hp=e.hp;hero.dash=.001;hero.hits=new Set([e.id]);step(1/120);
       return e.hp===hp-7-2;
     }""")
+    # Four distinct tactics per chapter, safe arrivals, no campaign mechanics in practice.
+    assert seven.evaluate("""()=>{
+      resetRun(0);runId="test-road";chapter=6;
+      const order=[];
+      for(let w=1;w<=4;w++){
+        nextWave();order.push(plan.index);
+        hero.x=20;hero.y=82;foes=[];waveReinforcements(4.01);
+        if(foes.length<4||foes.some(e=>dist(e,hero)<215||!e.arrival))return false;
+        draw();
+        if(plan.index===1){
+          const e=foes[0];e.arrival=0;e.warn=.001;moveEnemy(e,.01);
+          if(shots.length!==3)return false;
+        }
+        foes=[];eventIn=100;events(6.01);events(8);
+        if(foes.filter(e=>e.elite).length!==2||foes[0].type===foes[1].type)return false;
+      }
+      if(new Set(order).size!==4)return false;
+      wave=0;nextWave();
+      if(plan.index!==order[0]||foes[0].max!==5)return false;
+      resetRun(0);nextWave();
+      if(!hero.pact.task||plan||foes[0].max!==2)return false;
+      practice(5);
+      return !plan&&!hero.pact.task&&eliteIn===Infinity;
+    }""")
+    # Switching outfits should change the outline, including the cached shadow.
+    assert seven.evaluate("""()=>{
+      for(let id=0;id<3;id++){
+        legacy.looks=0;const plain=shadowFigure(id).toDataURL();
+        legacy.looks=1<<id;
+        if(plain===shadowFigure(id).toDataURL())return false;
+        const ctx=document.createElement("canvas").getContext("2d");
+        for(let n=0;n<16;n++)cel(ctx,id,n,92,104,1);
+      }
+      return true;
+    }""")
     browser.close()
     assert not errors, errors
     print('Standalone desktop and touch checks passed')

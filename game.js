@@ -204,7 +204,7 @@ $("#how").onclick = () =>
 <p><b>Движение</b> — WASD, стрелки или веди пальцем по экрану.</p>
 <p><b>Рывок</b> — пробел по ходу движения, щелчок мышью к цели или кнопка » на экране. Зелёная метка под героем означает готовность. Повторяй рывки через троих каждые 2,5 секунды для серии и дополнительных очков. Пройди сквозь трёх врагов, чтобы сразу повторить рывок и вернуть 1 жизнь (исцеление раз за волну).</p>
 <p><b>Алые искры</b> — собери 10 для взрыва вокруг героя. Враги, побеждённые взрывом искр, не оставляют искр. После каждой волны выбери усиление и восстанови 1 жизнь. Перед боссом вернутся все жизни. Выйди из цветных кругов до удара стихии.</p>
-<p><b>Особый приём</b> — E или круглая кнопка рядом с рывком. Число показывает секунды до готовности. Описание есть на паузе.</p><p><b>Кицунэ</b> — собери три золотые печати на арене. Лиса будет атаковать ближайшего врага до конца волны.</p><p><b>Пауза</b> — Esc или кнопка Ⅱ.</p></div>`,
+<p><b>Поручения</b> выдаются автоматически на главу. Следи за счётчиком под таймером. За выполнение сразу получишь 2 нефрита. После босса выбери дар или проклятие, поручение действует при любом выборе.</p><p><b>Особый приём</b> — E или круглая кнопка рядом с рывком. Число показывает секунды до готовности. Описание есть на паузе.</p><p><b>Кицунэ</b> — собери три золотые печати на арене. Лиса будет атаковать ближайшего врага до конца волны.</p><p><b>Пауза</b> — Esc или кнопка Ⅱ.</p></div>`,
     [
       ["Начать забег", start, "primary"],
       ["Враги", () => guide($("#how").onclick)],
@@ -282,6 +282,7 @@ function pause() {
         (hero.charm >= 0
           ? "Талисман · " + charms[hero.charm][1] + "<br>"
           : "") +
+        (hero.pact.task && !hero.pact.name ? taskStatus() + "<br>" : "") +
         (hero.pact.name
           ? "<b>" +
             hero.pact.name +
@@ -1072,6 +1073,7 @@ function nextWave() {
           count: 0,
         }
       : null;
+  prepareWave();
   remaining = duration();
   spawnIn = 0.85;
   spawnGroup = 0;
@@ -1108,7 +1110,9 @@ function nextWave() {
     swings: 0,
     springUsed: false,
   });
-  if (wave === 1 && (hero.origin || chapter)) announce(region().hint);
+  if (wave === 1 && campaign() && chapter === 0)
+    announce("Поручение · " + hero.pact.task.title + " · +2 ◆");
+  else if (wave === 1 && (hero.origin || chapter)) announce(region().hint);
   resume();
   tone(130, 46, 0.55, 0.18);
   if (wave === 5) {
@@ -1624,7 +1628,11 @@ function events(dt) {
   if (wave === 5) return;
   if ((eliteIn -= dt) <= 0 && foes.length < 65) {
     summonElite();
-    eliteIn = Infinity;
+    plan.eliteCount++;
+    eliteIn =
+      chapter >= 3 && plan.eliteCount === 1
+        ? Math.max(7, 11 - chapter * 0.6)
+        : Infinity;
   }
   if ((eventIn -= dt) <= 0 && remaining > 4) {
     const type =
@@ -1784,7 +1792,10 @@ function spawn(type, x, y) {
   const [r, baseHP, v, points] = types[type],
     id = ++serial;
   const hp = Math.ceil(
-    (baseHP + chapter * (type === "lord" ? 65 : type === "wisp" ? 0 : 2)) *
+    (baseHP +
+      (type === "wisp"
+        ? Math.min(6, Math.floor(chapter / 2))
+        : chapter * (type === "lord" ? 65 : 2))) *
       (veteran() ? 1.25 : 1) *
       (hero.pact.life || 1),
   );
@@ -1966,16 +1977,14 @@ function damage(cause = "Контакт") {
   tone(175, 40, 0.34, 0.15, "triangle");
 }
 function volley(e, n, speed) {
-  const a = aim(e, hero);
-  for (let i = 0; i < n; i++) {
-    const b = a + (i * TAU) / n;
+  shotDirections(e, n, (b) => {
     shots.push({
       x: e.x,
       y: e.y,
       vx: Math.cos(b) * speed,
       vy: Math.sin(b) * speed,
     });
-  }
+  });
   tone(520, 175, 0.22, 0.025);
 }
 function eclipse() {
@@ -2030,6 +2039,10 @@ function moveEnemy(e, dt) {
   e.flash -= dt;
   e.wait -= dt;
   if (e.intro > 0) e.intro -= dt;
+  if (e.arrival > 0) {
+    e.arrival -= dt;
+    return;
+  }
   if (boss && eclipse()) return moveEclipse(e, dt);
   if (boss && wave === 5 && spiritCell() >= 0) return moveSpirit(e, dt);
   repel(e);
@@ -2037,7 +2050,7 @@ function moveEnemy(e, dt) {
   if (e.warn > 0) {
     e.warn -= dt;
     if (e.warn <= 0) {
-      if (mage) volley(e, e.elite ? 8 : 1, 206);
+      if (mage) volley(e, e.elite ? 8 : e.fan ? 3 : 1, 206);
       else {
         e.rush = 0.42;
         if (boss) volley(e, e.hp < e.max / 2 ? 15 : 10, 145);
@@ -2172,6 +2185,7 @@ function step(dt) {
     reward();
     return;
   }
+  waveReinforcements(dt);
   events(dt);
   omenTick(dt);
   if (wave === 2 && remaining < 19 - formation * 10) {
@@ -2890,6 +2904,7 @@ function hud() {
     small = W < 950;
   statusInk(h, small);
   waveIndicator(foes.find((e) => e.type === "lord"));
+  taskPanel();
   dashIndicator();
   drawChain();
   healthFeedback();
@@ -2934,6 +2949,11 @@ function hud() {
       white,
     );
     c.shadowBlur = 0;
+    if (plan) {
+      const [name, tip] = battlePlans[plan.index];
+      strip(W / 2 - 252, H * 0.34 + 26, 504, 44);
+      text(name + " · " + tip, W / 2, H * 0.34 + 46, 19, gold);
+    }
     c.globalAlpha = 1;
   }
   if (noticeTime > 0 || seals.length) {
@@ -3007,6 +3027,7 @@ function draw() {
     oval(c, red, o.x, o.y, r);
     oval(c, "#ffb643", o.x, o.y, 3);
   }
+  enemySignals();
   for (const e of foes)
     if (e.warn > 0) {
       if (e.type === "lord") {
@@ -3024,8 +3045,21 @@ function draw() {
           );
         }
       }
-      if (e.type === "monk") ring(e.x, e.y, 22 + e.warn * 12, "#952b52", 4);
-      else {
+      if (e.type === "monk") {
+        ring(e.x, e.y, 22 + e.warn * 12, "#952b52", 4);
+        if (e.elite || e.fan)
+          shotDirections(e, e.elite ? 8 : 3, (a) => {
+            line(
+              c,
+              "#a20e4ac9",
+              4,
+              e.x + 36 * Math.cos(a),
+              e.y + 36 * Math.sin(a),
+              e.x + 115 * Math.cos(a),
+              e.y + 115 * Math.sin(a),
+            );
+          });
+      } else {
         c.save();
         c.translate(e.x, e.y);
         c.rotate(e.a);
@@ -3040,17 +3074,12 @@ function draw() {
   for (const f of fx) if (f.kind === "trail" || f.kind === "step") paintFx(f);
   for (const e of [...foes].sort((a, b) => a.y - b.y)) enemy(e);
   for (const e of foes)
-    if (e.intro > 0) {
+    if (e.elite) eliteTag(e);
+    else if (e.intro > 0) {
       const x = clamp(e.x, 52, W - 52),
         y = e.y < 145 ? e.y + 52 : e.y - 52;
       panelBox(x - 47, y - 13, 94, 26, "#201914ef");
-      text(
-        (e.elite ? champions : guideText)[e.type][0],
-        x,
-        y,
-        e.elite ? 13 : 16,
-        white,
-      );
+      text(guideText[e.type][0], x, y, 16, white);
     }
   if (fox) paintKitsune();
   drawHunt();

@@ -1046,7 +1046,20 @@ nav button:hover,
   #panel:is([data-mode="road"],[data-mode="fork"],[data-mode="wardrobe"]) h2:after{display:none}
   #panel .routeCard {gap:5px;padding:8px}
   #panel .routeCard span {font-size:12px}
-  #panel .outfit canvas {width:min(100%,35dvmin)}
+  #panel .outfit canvas {width:min(100%,42dvmin)}
+}
+#panel .mission {
+  background: #e2edd6;
+  color: #123f38;
+  border: 1px solid #27624a66;
+  padding: 6px 12px;
+  width: 100%;
+  font-size: 15px;
+}
+.mission small {display:block;margin:3px auto 0;font-size:12px}
+@media (max-height:380px),(max-width:380px){
+  #panel .mission {padding:3px;font-size:13px}
+  #panel[data-mode="road"] p {font-size:12px}
 }
 </style>
 </head>
@@ -1084,7 +1097,7 @@ nav button:hover,
 <button id="shop"><svg viewBox="0 0 24 24"><path d="M12 2L22 12L12 22L2 12ZM12 8L16 12L12 16L8 12Z"/></svg>Талисманы</button><button id="how"><svg><use href="#book"/></svg>Как играть</button>
 <button id="scores"><svg><use href="#cup"/></svg>Альбом · Рекорды</button>
 <button id="dojo"><svg viewBox="0 0 24 24"><path d="M2 4Q12 7 22 4M4 10H20M8 6L6 21M16 6L18 21M12 6V10"/></svg>Тренировка</button><button id="profile"><svg viewBox="0 0 24 24"><path d="M3 8H20L16 4M21 16H4L8 20"/></svg>Перенос прогресса</button></div></main>
-<footer>Версия 7.0</footer>
+<footer>Версия 7.1</footer>
 <nav>
 <button id="music" aria-label="Музыка" title="Музыка"><svg viewBox="0 0 24 24"><path d="M9 17V6L20 3V15M9 10L20 7"/><g fill="currentColor"><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/></g><path class="off" d="M3 3L22 22" stroke-width="3"/></svg></button>
 <button id="audio" aria-label="Звуки боя" title="Звуки боя"><svg><use href="#sound"/></svg></button>
@@ -1655,6 +1668,452 @@ function keyStrip(x, key, title, value, ready) {
   text(value, left + k + 10, y + 36, 15, ready ? "#98e5bd" : gold, "left");
 }
 </script><script>"use strict";
+
+// The run id is already in every checkpoint. No extra random state to restore.
+function roadSeed() {
+  let seed = 0;
+  for (const ch of runId) seed = (Math.imul(seed, 31) + ch.charCodeAt(0)) >>> 0;
+  return seed;
+}
+const battlePlans = [
+  ["Клещи", "Охотники заходят с двух сторон"],
+  ["Залп", "Монахи стреляют веером"],
+  ["Заслон", "Стражи прикрывают громил"],
+  ["Окружение", "Духи сходятся кольцом"],
+];
+let plan = null;
+function prepareWave() {
+  plan = null;
+  if (!campaign() || wave === 5) return;
+  const seed = roadSeed();
+  if (!chapter && wave === 1 && !hero.pact.task) {
+    const [key, goal, title] = commissions[[0, 3, 4, 6][(seed >>> 8) % 4]];
+    hero.pact.task = { key, goal, title, count: 0 };
+  }
+  if (totalWave() < 2) return;
+  // Shuffle once per chapter, reproducibly on resume. Each tactic occurs once.
+  const order = [0, 1, 2, 3];
+  let state = (seed + Math.imul(chapter, 0x9e3779b9)) >>> 0;
+  for (let i = 3; i > 0; i--) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    const j = Math.floor((state / 4294967296) * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  const index = order[wave - 1];
+  plan = {
+    index,
+    wait: 4,
+    round: 0,
+    eliteCount: 0,
+    angle: ((seed % 360) * Math.PI) / 180,
+  };
+}
+function waveReinforcements(dt) {
+  if (!plan || (plan.wait -= dt) > 0 || remaining < 3) return;
+  const level = Math.min(8, chapter);
+  plan.wait = chapter ? Math.max(5.4, 10 - level * 0.65) : Infinity;
+  const extra = Math.floor(level / 3),
+    angle = plan.angle + plan.round++ * 2.4;
+  const spots = [];
+  function place(type, a, range) {
+    // Find an open sector rather than materialising on top of the player at a wall.
+    for (let j = 0; j < 16; j++) {
+      const dir = a + (Math.ceil(j / 2) * (j % 2 ? 1 : -1) * TAU) / 16;
+      const x = clamp(hero.x + range * Math.cos(dir), 30, W - 30);
+      const y = clamp(hero.y + range * Math.sin(dir), 125, H - 35);
+      if (
+        Math.hypot(x - hero.x, y - hero.y) < 215 ||
+        spots.some((p) => Math.hypot(x - p.x, y - p.y) < 46)
+      )
+        continue;
+      if (foes.length >= 65) return;
+      spawn(type, x, y);
+      const e = foes.at(-1);
+      spots.push(e);
+      e.wait = 0.95 + spots.length * 0.18;
+      e.fan = type === "monk";
+      e.arrival = 0.8;
+      return;
+    }
+  }
+  switch (plan.index) {
+    case 0:
+      for (let i = 0; i < 2 + extra; i++)
+        place("hunter", angle + Math.PI * i + 0.32 * Math.floor(i / 2), 345);
+      break;
+    case 1:
+      for (let i = 0; i < 2 + extra; i++)
+        place("monk", angle + (i - 1) * 0.52, 385);
+      break;
+    case 2:
+      place("guard", angle, 265);
+      for (let i = 0; i < 2 + extra; i++)
+        place("brute", angle + (i - (1 + extra) / 2) * 0.26, 340);
+      break;
+    case 3:
+      for (let i = 0; i < 7 + extra * 3; i++)
+        place("wisp", angle + (TAU * i) / (7 + extra * 3), 310);
+      break;
+  }
+}
+function shotDirections(e, count, fn) {
+  const a = aim(e, hero);
+  for (let i = 0; i < count; i++)
+    fn(a + (e.fan ? (i - 1) * 0.29 : (TAU * i) / count));
+}
+function enemySignals() {
+  for (const e of foes) {
+    if (e.arrival > 0) {
+      ring(e.x, e.y, e.r + 6 + e.arrival * 24, "#9f2447", 3);
+      ring(e.x, e.y, e.r + 3, "#fff4bf", 2);
+    }
+    if (e.elite) {
+      const r = e.r + 23;
+      oval(c, "#ffbe3633", e.x, e.y, r);
+      ring(e.x, e.y, r, "#501a31", 7);
+      ring(e.x, e.y, r, e.enraged ? "#ff7745" : "#ffcf45", 4);
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2 + (quietMotion.matches ? 0 : time * 1.6);
+        diamond(e.x + Math.cos(a) * r, e.y + Math.sin(a) * r, 6, "#fff2a1");
+      }
+    }
+  }
+}
+function eliteTag(e) {
+  const x = clamp(e.x, 86, W - 86);
+  const y = e.y < 255 ? e.y + e.r + 55 : e.y - e.r - 79;
+  strip(x - 84, y - 21, 168, 45, "#311326f5");
+  text(champions[e.type][0], x, y - 6, 18, "#ffe791");
+  meter(x - 65, y + 7, 130, 6, clamp(e.hp / e.max, 0, 1), "#ffad38");
+}
+function taskPanel() {
+  const t = hero.pact.task;
+  if (!t) return;
+  const done = t.count === t.goal;
+  const w = Math.min(W - 40, 490),
+    y = W < 1040 ? 123 : 104;
+  const label = done
+    ? "Поручение выполнено · +2 ◆"
+    : t.title + "   " + t.count + "/" + t.goal;
+  const size = Math.min(19, (w - 54) / (label.length * 0.65));
+  c.save();
+  if (hero.y < y + 65 && Math.abs(hero.x - W / 2) < w / 2 + 20)
+    c.globalAlpha = 0.38;
+  strip((W - w) / 2, y - 19, w, 38, done ? "#0c5046ef" : "#231629ed");
+  diamond((W - w) / 2 + 25, y - 1, 8, done ? "#aaffcb" : gold);
+  text(label, W / 2 + 10, y - 2, size, done ? "#aeffdb" : rice);
+  c.restore();
+}
+</script><script>"use strict";
+// Coordinates in hundredths of standing height, measured from each cel's foot pivot.
+// Hat centre and angle, hair pin, and temple respectively.
+const fittings = [
+  [
+    [5, -80, 15],
+    [3, -79, 16],
+    [9, -66, 17],
+    [12, -46, 17],
+    [6, -67, 17],
+    [7, -69, 17],
+    [10, -68, 18],
+    [6, -69, 18],
+    [11, -52, 18],
+    [13, -52, 15],
+    [-7, -67, -10],
+    [8, -58, 17],
+    [-2, -79, -25],
+    [9, -52, 18],
+    [7, -65, 22],
+    [10, -80, 29],
+  ],
+  [
+    [-3, -85],
+    [-3, -85],
+    [-2, -85],
+    [1, -82],
+    [1, -81],
+    [0, -76],
+    [6, -76],
+    [1, -76],
+    [5, -68],
+    [0, -70],
+    [-2, -79],
+    [16, -64],
+    [-15, -79],
+    [-4, -55],
+    [0, -74],
+    [0, -85],
+  ],
+  [
+    [0, -74],
+    [-1, -74],
+    [5, -70],
+    [9, -50],
+    [9, -57],
+    [11, -63],
+    [7, -54],
+    [8, -57],
+    [1, -65],
+    [-3, -68],
+    [0, -29],
+    [12, -44],
+    [-11, -65],
+    [0, -42],
+    [-12, -72],
+    [-6, -73],
+  ],
+];
+function sakuraPen(ctx, x, y, r) {
+  ctx.save();
+  ctx.translate(x, y);
+  for (let i = 0; i < 5; i++) {
+    ctx.rotate(TAU / 5);
+    oval(ctx, "#952549", 0, -r * 0.54, r * 0.49, r * 0.64);
+    oval(ctx, i % 2 ? "#ff92ab" : "#ffd4d6", 0, -r * 0.54, r * 0.38, r * 0.53);
+    oval(ctx, "#dc4269", 0, -r * 0.32, r * 0.12, r * 0.27);
+  }
+  oval(ctx, "#ffd569", 0, 0, r * 0.26);
+  ctx.restore();
+}
+// Reuse the detailed parasol, drums and pins across animation frames.
+const ornaments = new Map();
+function enamel(ctx, x, y, r) {
+  const g = ctx.createRadialGradient(
+    x - r * 0.28,
+    y - r * 0.42,
+    0.12 * r,
+    x,
+    y,
+    r,
+  );
+  for (const [t, color] of [
+    [0, "#fffde1"],
+    [0.28, "#ffe885"],
+    [0.62, "#e19d38"],
+    [0.85, "#98431e"],
+    [1, "#4c1c25"],
+  ])
+    g.addColorStop(t, color);
+  oval(ctx, g, x, y, r);
+}
+function garment(ctx, id, n, height, feet, x, lift, front) {
+  const [dx, dy, degrees = 0] = fittings[id][n];
+  ctx.save();
+  ctx.translate(height * x, feet - height * lift);
+  ctx.scale(height / 100, height / 100);
+  ctx.translate(dx, dy);
+  if (id === 2 && n === 10) ctx.rotate(Math.PI);
+  if (id !== 0) {
+    const key = id * 2 + Number(front);
+    if (!ornaments.has(key)) {
+      const buffer = document.createElement("canvas");
+      buffer.width = buffer.height = 384;
+      const pen = buffer.getContext("2d");
+      pen.translate(192, 192);
+      pen.scale(3, 3);
+      paintLayer(pen, id, n, dy, degrees, front);
+      ornaments.set(key, buffer);
+    }
+    ctx.drawImage(ornaments.get(key), -64, -64, 128, 128);
+  } else {
+    ctx.shadowBlur = 0;
+    paintLayer(ctx, id, n, dy, degrees, front);
+  }
+  ctx.restore();
+}
+function paintLayer(ctx, id, n, dy, degrees, front) {
+  ctx.save();
+  const navy = "#152336",
+    cream = "#fff3cd",
+    brass = "#ed9e32";
+  if (id === 0) {
+    if (!front) {
+      // Folds of an ice-blue travelling cloak.
+      const hem = Math.min(-dy - 3, 73);
+      poly(ctx, navy, [
+        -9,
+        9,
+        -38,
+        22,
+        -65,
+        hem - 6,
+        -49,
+        hem - 11,
+        -52,
+        hem,
+        -18,
+        hem - 8,
+        1,
+        22,
+      ]);
+      poly(ctx, "#4684a6", [
+        -12,
+        12,
+        -36,
+        23,
+        -60,
+        hem - 9,
+        -42,
+        hem - 17,
+        -48,
+        hem - 4,
+        -23,
+        hem - 10,
+        -3,
+        20,
+      ]);
+      poly(ctx, "#bde6eb", [-19, 15, -40, 28, -58, hem - 11, -46, hem - 17]);
+      line(ctx, "#d4ebff", 0.85, -46, hem - 6, -30, hem - 9, -23, hem - 12);
+      line(ctx, "#19334a", 1.3, -44, hem - 11, -29, hem - 24, -19, 23);
+    } else {
+      ctx.translate(3, -1);
+      ctx.rotate((degrees * Math.PI) / 180);
+      ctx.scale(1.09, 1.08);
+      const rim = [
+        -32, 6, -18, -5, -5, -11, 5, -11, 23, -2, 32, 6, 26, 10, 5, 12, -20, 11,
+      ];
+      poly(ctx, navy, rim);
+      const ice = ctx.createLinearGradient(-24, -4, 25, 4);
+      ["#193353", "#5d9bb4", "#abc5ce", "#5084a3", "#172d4a"].forEach((v, i) =>
+        ice.addColorStop(i / 4, v),
+      );
+      poly(ctx, ice, [-29, 6, -4, -9, 4, -9, 28, 6, 15, 9, -12, 9]);
+      for (let k = -13; k <= 13; k++) {
+        const bx = k * 2;
+        line(
+          ctx,
+          k % 4 === 0 ? "#0e263d" : "#30547799",
+          k % 4 === 0 ? 0.8 : 0.32,
+          0,
+          -8,
+          bx,
+          8,
+        );
+        line(ctx, "#f7f4e685", 0.36, bx * 0.72, 3.8, bx + 0.4, 7.4);
+      }
+      poly(
+        ctx,
+        "#d4f4ff",
+        [
+          -30, 5, -19, -4, -13, -5, -6, -10, 3, -10, 21, -2, 27, 3, 14, 1, 15,
+          4, 0, 1, -6, 5, -16, 2,
+        ],
+      );
+      poly(ctx, "#fffcee", [-25, 3, -4, -10, 3, -10, 16, -3, 2, -5, -8, 0]);
+      line(ctx, cream, 1.3, -29, 7, -14, 9, 10, 9, 28, 7);
+      oval(ctx, navy, 0, -10, 5.8, 2.4);
+      for (let k = -2; k <= 2; k++) enamel(ctx, k * 1.9, -10, 1.43);
+      for (let k = -3; k <= 3; k++)
+        oval(ctx, brass, k * 7, 9.7 - k * k * 0.1, 0.65);
+      line(ctx, navy, 3, -17, 7, -18, 27);
+      line(ctx, brass, 1, -17, 7, -18, 27);
+      oval(ctx, cream, -17, 9, 2.4);
+      poly(ctx, "#22608b", [-18, 18, -23, 29, -17, 26, -15, 29, -14, 20]);
+      if (n !== 10 && n !== 12) {
+        const fur = [
+          -27, 19, -34, 18, -30, 22, -36, 26, -29, 26, -32, 33, -22, 30, -21,
+          34, -13, 28, -6, 28, -2, 22, -9, 17, -16, 15,
+        ];
+        poly(ctx, navy, fur);
+        poly(
+          ctx,
+          "#bdd8dd",
+          [
+            -30, 21, -26, 21, -17, 16, -8, 18, -4, 22, -14, 26, -20, 31, -21,
+            27, -29, 30, -25, 25, -31, 25,
+          ],
+        );
+        poly(
+          ctx,
+          "#fffced",
+          [-29, 24, -19, 17, -12, 18, -6, 21, -15, 21, -21, 26, -20, 22],
+        );
+        oval(ctx, navy, -9, 24, 4);
+        enamel(ctx, -9, 24, 3.2);
+        oval(ctx, cream, -9, 23, 1.5);
+      }
+    }
+  } else if (id === 1) {
+    if (!front) {
+      ctx.translate(-14, 17);
+      ctx.rotate(-0.27);
+      // Wagasa with lacquered ribs and a scalloped floral rim.
+      const count = 20;
+      const silk = ctx.createLinearGradient(-5, 0, 6, 0);
+      silk.addColorStop(0, "#96284c");
+      silk.addColorStop(0.4, "#fe94a2");
+      silk.addColorStop(1, "#b32151");
+      for (let j = 0; j < count; j++) {
+        ctx.rotate(TAU / count);
+        poly(ctx, "#672238", [0, 0, -6.5, -39, 0, -42, 6.5, -39]);
+        poly(
+          ctx,
+          j % 2 ? silk : "#d94363",
+          [0, 0, -5.7, -38, 0, -40, 5.7, -38],
+        );
+        line(ctx, "#ffdea6", 1, -5.4, -35.5, 0, -37, 5.4, -35.5);
+        line(ctx, "#7f234077", 0.6, -4, -27, 0, -29, 4, -27);
+        line(ctx, "#fffac68c", 0.62, 0, -37, 0, -20);
+        if (j % 2 === 0) sakuraPen(ctx, 0, -31, 3);
+      }
+    } else {
+      line(ctx, "#792548", 2, -6, 2, -13, 17, -12, 25);
+      for (let i = 0; i < 3; i++)
+        oval(ctx, cream, -12 - (i % 2), 16 + i * 4, 1.55);
+      sakuraPen(ctx, -12, 26, 3.8);
+      sakuraPen(ctx, -9, -5, 6.3);
+      sakuraPen(ctx, -13, 4, 4.7);
+      sakuraPen(ctx, -4, 3, 5.6);
+    }
+  } else {
+    if (!front) {
+      ctx.translate(-4, 14);
+      drawRing(ctx, 0, 0, 36, "#482225", 5, -Math.PI / 2 - 2.01, 2.4);
+      drawRing(ctx, 0, 0, 36, brass, 2, -Math.PI / 2 - 2.01, 2.4);
+      for (let j = 0; j < 4; j++) {
+        ctx.save();
+        ctx.rotate(-2.01 + j * 0.8);
+        ctx.translate(0, -36);
+        oval(ctx, "#412033", 0, 0, 11);
+        enamel(ctx, 0, 0, 10);
+        oval(ctx, "#822e1a", 0, 0, 8);
+        oval(ctx, cream, 0, 0, 7);
+        for (let z = 0; z < 12; z++)
+          oval(
+            ctx,
+            "#ffdf89",
+            Math.cos((z * TAU) / 12) * 7.5,
+            Math.sin((z * TAU) / 12) * 7.5,
+            0.47,
+          );
+        for (let i = 0; i < 3; i++) {
+          ctx.rotate(TAU / 3);
+          oval(ctx, "#401f35", 0, -3.5, 1.9);
+          poly(ctx, "#401f35", [0, -5.4, 4, -4, 5, 0, 2, -3, 0, -2]);
+        }
+        ctx.restore();
+      }
+    } else {
+      const horns = [
+        2, -5, -9, -8, -24, -23, -20, -10, -14, -4, -21, -6, -12, 5, -6, 6,
+      ];
+      poly(ctx, "#57212a", horns);
+      poly(
+        ctx,
+        "#f3921d",
+        [-1, -4, -10, -6, -21, -18, -18, -10, -10, -2, -17, -4, -11, 3, -6, 4],
+      );
+      poly(ctx, "#fff49e", [-3, -4, -14, -7, -20, -16, -11, -6]);
+      oval(ctx, navy, -5, 2, 5);
+      enamel(ctx, -5, 2, 4.2);
+      oval(ctx, cream, -5, 1, 2);
+      line(ctx, "#692c15", 2, -7, 7, -9, 15);
+      poly(ctx, "#ffbc24", [-9, 9, -15, 17, -10, 16, -15, 24, -5, 13, -10, 14]);
+    }
+  }
+  ctx.restore();
+}
+</script><script>"use strict";
 // Per-frame source bounds and horizontal body pivots. A centred rectangle
 // would make long scarves and outstretched hands push the body sideways.
 const costume = [
@@ -1734,14 +2193,11 @@ function cel(ctx, id, n, height, feet, x = 0, lift = 0) {
   if (!img.naturalWidth) return;
   const [sx, sy, w, h, pivot] = frames[n],
     scale = height / unit;
-  const tint =
+  const dressed =
     ctx.canvas.dataset?.look !== undefined
       ? ctx.canvas.dataset.look === "1"
       : legacy.looks & (1 << id);
-  if (tint) {
-    ctx.save();
-    ctx.filter = trials[id][2];
-  }
+  if (dressed) garment(ctx, id, n, height, feet, x, lift, false);
   ctx.drawImage(
     img,
     sx,
@@ -1753,7 +2209,7 @@ function cel(ctx, id, n, height, feet, x = 0, lift = 0) {
     w * scale,
     h * scale,
   );
-  if (tint) ctx.restore();
+  if (dressed) garment(ctx, id, n, height, feet, x, lift, true);
 }
 const jumpArc = (t) => 4 * t * (1 - t);
 function cycle(t, frames) {
@@ -2783,20 +3239,11 @@ const trophies = [
   ["Ветка сакуры", "Первый приём за волну возвращает 1 жизнь."],
 ];
 const trials = [
-  [
-    "Победи хранителя с полным здоровьем",
-    "Зимний странник",
-    "hue-rotate(190deg) saturate(1.4)",
-  ],
-  [
-    "Победи хранителя без потери здоровья в этом бою",
-    "Цветущая вишня",
-    "hue-rotate(165deg)",
-  ],
+  ["Победи хранителя с полным здоровьем", "Зимний странник"],
+  ["Победи хранителя без потери здоровья в этом бою", "Цветущая вишня"],
   [
     "Собери цепь из двух тройных рывков и победи босса за забег",
     "Янтарная молния",
-    "hue-rotate(115deg) saturate(1.5)",
   ],
 ];
 function campaign(h = hero) {
@@ -3267,9 +3714,9 @@ function crossroads() {
       place.title +
       " · Глава " +
       (chapter + 1) +
-      " · Выбор на главу<br><b>" +
+      " · Выбор на главу</p><div class=mission><b>Поручение · +2 ◆</b><br>" +
       objective +
-      " · +2 ◆</b></p>",
+      "<small>Действует с любым выбором. Награда начисляется автоматически.</small></div>",
     [
       [card("Дар", gift, help), () => enter(gift, help, bonus), "routeCard"],
       [
@@ -3283,20 +3730,28 @@ function crossroads() {
 
 // One marked enemy joins the ordinary spawns. Its actions share existing warnings.
 const champions = {
-  hunter: ["Ловчий", "После броска быстро атакует снова"],
-  monk: ["Звездочёт", "Выпускает восемь снарядов по кругу"],
+  hunter: ["Ловчий", "Частые броски · уходи вбок"],
+  monk: ["Звездочёт", "Восемь снарядов · встань между ними"],
   brute: ["Багряный они", "Ускоряется при половине здоровья"],
 };
 function summonElite() {
-  const type = Object.keys(champions)[(totalWave() + hero.origin) % 3];
-  spawn(type);
+  const type =
+    Object.keys(champions)[(totalWave() + hero.origin + plan.eliteCount) % 3];
+  const a = aim(hero, { x: W / 2, y: H / 2 });
+  spawn(
+    type,
+    clamp(hero.x + 340 * Math.cos(a), 60, W - 60),
+    clamp(hero.y + 340 * Math.sin(a), 160, H - 70),
+  );
   const e = foes.at(-1);
   e.elite = true;
+  e.r *= 1.22;
+  tone(260, 132, 0.35, 0.08);
   e.max = e.hp = Math.ceil(e.max * 1.6) + 4;
   e.points *= 3;
   e.intro = 3;
   const [name, tip] = champions[type];
-  announce(name + " · " + tip);
+  announce("ЭЛИТА · " + name + " · " + tip);
 }
 function crown(ctx, e) {
   const y = -32;
@@ -3601,7 +4056,7 @@ $("#how").onclick = () =>
 <p><b>Движение</b> — WASD, стрелки или веди пальцем по экрану.</p>
 <p><b>Рывок</b> — пробел по ходу движения, щелчок мышью к цели или кнопка » на экране. Зелёная метка под героем означает готовность. Повторяй рывки через троих каждые 2,5 секунды для серии и дополнительных очков. Пройди сквозь трёх врагов, чтобы сразу повторить рывок и вернуть 1 жизнь (исцеление раз за волну).</p>
 <p><b>Алые искры</b> — собери 10 для взрыва вокруг героя. Враги, побеждённые взрывом искр, не оставляют искр. После каждой волны выбери усиление и восстанови 1 жизнь. Перед боссом вернутся все жизни. Выйди из цветных кругов до удара стихии.</p>
-<p><b>Особый приём</b> — E или круглая кнопка рядом с рывком. Число показывает секунды до готовности. Описание есть на паузе.</p><p><b>Кицунэ</b> — собери три золотые печати на арене. Лиса будет атаковать ближайшего врага до конца волны.</p><p><b>Пауза</b> — Esc или кнопка Ⅱ.</p></div>`,
+<p><b>Поручения</b> выдаются автоматически на главу. Следи за счётчиком под таймером. За выполнение сразу получишь 2 нефрита. После босса выбери дар или проклятие, поручение действует при любом выборе.</p><p><b>Особый приём</b> — E или круглая кнопка рядом с рывком. Число показывает секунды до готовности. Описание есть на паузе.</p><p><b>Кицунэ</b> — собери три золотые печати на арене. Лиса будет атаковать ближайшего врага до конца волны.</p><p><b>Пауза</b> — Esc или кнопка Ⅱ.</p></div>`,
     [
       ["Начать забег", start, "primary"],
       ["Враги", () => guide($("#how").onclick)],
@@ -3679,6 +4134,7 @@ function pause() {
         (hero.charm >= 0
           ? "Талисман · " + charms[hero.charm][1] + "<br>"
           : "") +
+        (hero.pact.task && !hero.pact.name ? taskStatus() + "<br>" : "") +
         (hero.pact.name
           ? "<b>" +
             hero.pact.name +
@@ -4469,6 +4925,7 @@ function nextWave() {
           count: 0,
         }
       : null;
+  prepareWave();
   remaining = duration();
   spawnIn = 0.85;
   spawnGroup = 0;
@@ -4505,7 +4962,9 @@ function nextWave() {
     swings: 0,
     springUsed: false,
   });
-  if (wave === 1 && (hero.origin || chapter)) announce(region().hint);
+  if (wave === 1 && campaign() && chapter === 0)
+    announce("Поручение · " + hero.pact.task.title + " · +2 ◆");
+  else if (wave === 1 && (hero.origin || chapter)) announce(region().hint);
   resume();
   tone(130, 46, 0.55, 0.18);
   if (wave === 5) {
@@ -5021,7 +5480,11 @@ function events(dt) {
   if (wave === 5) return;
   if ((eliteIn -= dt) <= 0 && foes.length < 65) {
     summonElite();
-    eliteIn = Infinity;
+    plan.eliteCount++;
+    eliteIn =
+      chapter >= 3 && plan.eliteCount === 1
+        ? Math.max(7, 11 - chapter * 0.6)
+        : Infinity;
   }
   if ((eventIn -= dt) <= 0 && remaining > 4) {
     const type =
@@ -5181,7 +5644,10 @@ function spawn(type, x, y) {
   const [r, baseHP, v, points] = types[type],
     id = ++serial;
   const hp = Math.ceil(
-    (baseHP + chapter * (type === "lord" ? 65 : type === "wisp" ? 0 : 2)) *
+    (baseHP +
+      (type === "wisp"
+        ? Math.min(6, Math.floor(chapter / 2))
+        : chapter * (type === "lord" ? 65 : 2))) *
       (veteran() ? 1.25 : 1) *
       (hero.pact.life || 1),
   );
@@ -5363,16 +5829,14 @@ function damage(cause = "Контакт") {
   tone(175, 40, 0.34, 0.15, "triangle");
 }
 function volley(e, n, speed) {
-  const a = aim(e, hero);
-  for (let i = 0; i < n; i++) {
-    const b = a + (i * TAU) / n;
+  shotDirections(e, n, (b) => {
     shots.push({
       x: e.x,
       y: e.y,
       vx: Math.cos(b) * speed,
       vy: Math.sin(b) * speed,
     });
-  }
+  });
   tone(520, 175, 0.22, 0.025);
 }
 function eclipse() {
@@ -5427,6 +5891,10 @@ function moveEnemy(e, dt) {
   e.flash -= dt;
   e.wait -= dt;
   if (e.intro > 0) e.intro -= dt;
+  if (e.arrival > 0) {
+    e.arrival -= dt;
+    return;
+  }
   if (boss && eclipse()) return moveEclipse(e, dt);
   if (boss && wave === 5 && spiritCell() >= 0) return moveSpirit(e, dt);
   repel(e);
@@ -5434,7 +5902,7 @@ function moveEnemy(e, dt) {
   if (e.warn > 0) {
     e.warn -= dt;
     if (e.warn <= 0) {
-      if (mage) volley(e, e.elite ? 8 : 1, 206);
+      if (mage) volley(e, e.elite ? 8 : e.fan ? 3 : 1, 206);
       else {
         e.rush = 0.42;
         if (boss) volley(e, e.hp < e.max / 2 ? 15 : 10, 145);
@@ -5569,6 +6037,7 @@ function step(dt) {
     reward();
     return;
   }
+  waveReinforcements(dt);
   events(dt);
   omenTick(dt);
   if (wave === 2 && remaining < 19 - formation * 10) {
@@ -6287,6 +6756,7 @@ function hud() {
     small = W < 950;
   statusInk(h, small);
   waveIndicator(foes.find((e) => e.type === "lord"));
+  taskPanel();
   dashIndicator();
   drawChain();
   healthFeedback();
@@ -6331,6 +6801,11 @@ function hud() {
       white,
     );
     c.shadowBlur = 0;
+    if (plan) {
+      const [name, tip] = battlePlans[plan.index];
+      strip(W / 2 - 252, H * 0.34 + 26, 504, 44);
+      text(name + " · " + tip, W / 2, H * 0.34 + 46, 19, gold);
+    }
     c.globalAlpha = 1;
   }
   if (noticeTime > 0 || seals.length) {
@@ -6404,6 +6879,7 @@ function draw() {
     oval(c, red, o.x, o.y, r);
     oval(c, "#ffb643", o.x, o.y, 3);
   }
+  enemySignals();
   for (const e of foes)
     if (e.warn > 0) {
       if (e.type === "lord") {
@@ -6421,8 +6897,21 @@ function draw() {
           );
         }
       }
-      if (e.type === "monk") ring(e.x, e.y, 22 + e.warn * 12, "#952b52", 4);
-      else {
+      if (e.type === "monk") {
+        ring(e.x, e.y, 22 + e.warn * 12, "#952b52", 4);
+        if (e.elite || e.fan)
+          shotDirections(e, e.elite ? 8 : 3, (a) => {
+            line(
+              c,
+              "#a20e4ac9",
+              4,
+              e.x + 36 * Math.cos(a),
+              e.y + 36 * Math.sin(a),
+              e.x + 115 * Math.cos(a),
+              e.y + 115 * Math.sin(a),
+            );
+          });
+      } else {
         c.save();
         c.translate(e.x, e.y);
         c.rotate(e.a);
@@ -6437,17 +6926,12 @@ function draw() {
   for (const f of fx) if (f.kind === "trail" || f.kind === "step") paintFx(f);
   for (const e of [...foes].sort((a, b) => a.y - b.y)) enemy(e);
   for (const e of foes)
-    if (e.intro > 0) {
+    if (e.elite) eliteTag(e);
+    else if (e.intro > 0) {
       const x = clamp(e.x, 52, W - 52),
         y = e.y < 145 ? e.y + 52 : e.y - 52;
       panelBox(x - 47, y - 13, 94, 26, "#201914ef");
-      text(
-        (e.elite ? champions : guideText)[e.type][0],
-        x,
-        y,
-        e.elite ? 13 : 16,
-        white,
-      );
+      text(guideText[e.type][0], x, y, 16, white);
     }
   if (fox) paintKitsune();
   drawHunt();
@@ -6693,7 +7177,8 @@ function paintKitsune() {
 }
 const silhouettes = [];
 function shadowFigure(id) {
-  if (!silhouettes[id]) {
+  const key = id + (legacy.looks & (1 << id) ? 3 : 0);
+  if (!silhouettes[key]) {
     const mask = document.createElement("canvas");
     mask.width = 128;
     mask.height = 100;
@@ -6708,10 +7193,10 @@ function shadowFigure(id) {
     ctx.fillStyle = fill;
     ctx.fillRect(-53, -53, 128, 100);
     if (document.getElementById(costume[id].sheet).naturalWidth)
-      silhouettes[id] = mask;
+      silhouettes[key] = mask;
     return mask;
   }
-  return silhouettes[id];
+  return silhouettes[key];
 }
 function projectile(s) {
   if (s.safeTravel > 0) return;

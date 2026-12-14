@@ -29,7 +29,8 @@ function paintKitsune() {
 }
 const silhouettes = [];
 function shadowFigure(id) {
-  if (!silhouettes[id]) {
+  const key = id + (legacy.looks & (1 << id) ? 3 : 0);
+  if (!silhouettes[key]) {
     const mask = document.createElement("canvas");
     mask.width = 128;
     mask.height = 100;
@@ -44,10 +45,10 @@ function shadowFigure(id) {
     ctx.fillStyle = fill;
     ctx.fillRect(-53, -53, 128, 100);
     if (document.getElementById(costume[id].sheet).naturalWidth)
-      silhouettes[id] = mask;
+      silhouettes[key] = mask;
     return mask;
   }
-  return silhouettes[id];
+  return silhouettes[key];
 }
 function projectile(s) {
   if (s.safeTravel > 0) return;

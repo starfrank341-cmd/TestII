@@ -196,9 +196,9 @@ function crossroads() {
       place.title +
       " · Глава " +
       (chapter + 1) +
-      " · Выбор на главу<br><b>" +
+      " · Выбор на главу</p><div class=mission><b>Поручение · +2 ◆</b><br>" +
       objective +
-      " · +2 ◆</b></p>",
+      "<small>Действует с любым выбором. Награда начисляется автоматически.</small></div>",
     [
       [card("Дар", gift, help), () => enter(gift, help, bonus), "routeCard"],
       [
@@ -212,20 +212,28 @@ function crossroads() {
 
 // One marked enemy joins the ordinary spawns. Its actions share existing warnings.
 const champions = {
-  hunter: ["Ловчий", "После броска быстро атакует снова"],
-  monk: ["Звездочёт", "Выпускает восемь снарядов по кругу"],
+  hunter: ["Ловчий", "Частые броски · уходи вбок"],
+  monk: ["Звездочёт", "Восемь снарядов · встань между ними"],
   brute: ["Багряный они", "Ускоряется при половине здоровья"],
 };
 function summonElite() {
-  const type = Object.keys(champions)[(totalWave() + hero.origin) % 3];
-  spawn(type);
+  const type =
+    Object.keys(champions)[(totalWave() + hero.origin + plan.eliteCount) % 3];
+  const a = aim(hero, { x: W / 2, y: H / 2 });
+  spawn(
+    type,
+    clamp(hero.x + 340 * Math.cos(a), 60, W - 60),
+    clamp(hero.y + 340 * Math.sin(a), 160, H - 70),
+  );
   const e = foes.at(-1);
   e.elite = true;
+  e.r *= 1.22;
+  tone(260, 132, 0.35, 0.08);
   e.max = e.hp = Math.ceil(e.max * 1.6) + 4;
   e.points *= 3;
   e.intro = 3;
   const [name, tip] = champions[type];
-  announce(name + " · " + tip);
+  announce("ЭЛИТА · " + name + " · " + tip);
 }
 function crown(ctx, e) {
   const y = -32;

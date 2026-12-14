@@ -1039,5 +1039,18 @@ nav button:hover,
   #panel:is([data-mode="road"],[data-mode="fork"],[data-mode="wardrobe"]) h2:after{display:none}
   #panel .routeCard {gap:5px;padding:8px}
   #panel .routeCard span {font-size:12px}
-  #panel .outfit canvas {width:min(100%,35dvmin)}
+  #panel .outfit canvas {width:min(100%,42dvmin)}
+}
+#panel .mission {
+  background: #e2edd6;
+  color: #123f38;
+  border: 1px solid #27624a66;
+  padding: 6px 12px;
+  width: 100%;
+  font-size: 15px;
+}
+.mission small {display:block;margin:3px auto 0;font-size:12px}
+@media (max-height:380px),(max-width:380px){
+  #panel .mission {padding:3px;font-size:13px}
+  #panel[data-mode="road"] p {font-size:12px}
 }
