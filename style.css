@@ -971,3 +971,73 @@ nav button:hover,
   background: #c2edca;
   outline: 2px solid #185c51;
 }
+
+/* Paired choices and the two costume previews share the same paper panels. */
+#panel:is([data-mode="road"], [data-mode="fork"], [data-mode="wardrobe"]) {
+  width: min(94%, 740px);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+#panel:is([data-mode="road"], [data-mode="fork"], [data-mode="wardrobe"]) > :is(h2,p,div) {
+  grid-column: 1/-1;
+  margin: 0;
+}
+#panel .routeCard {
+  --accent: #136458;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-self: stretch;
+  width: 100%;
+  margin: 0;
+  padding: 18px 12px;
+  background: linear-gradient(160deg,#fff9eaea,#f9e3bcb0);
+  border: 1px solid #ac784a70;
+  border-top: 4px solid var(--accent);
+  border-radius: 2px;
+  box-shadow: 0 3px 0 #794e2620;
+  line-height: 1.32;
+}
+#panel .routeCard:not(:disabled):hover {
+  outline: 2px solid var(--accent);
+  transform: translateY(-2px);
+}
+#panel .other { --accent: #714188; }
+#panel .curse {
+  --accent: #922023;
+  background: linear-gradient(150deg,#fff2db,#f7ceba);
+}
+.routeCard small,.routeCard em {
+  color: var(--accent);
+  font-weight: 800;
+  font-style: normal;
+}
+.routeCard em {display:block;margin-top:8px}
+.routeCard b {font-size:clamp(16px,2.4dvmax,21px)}
+.routeCard span {font-size:14px}
+.tailors {display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
+.tailors button {padding:6px 10px;font-size:15px}
+.tailors [aria-pressed=true], .looksLink {
+  color: #fff3da;
+  background:#89241a;
+  border-radius:2px;
+}
+.tailors .looksLink:hover {color:white}
+#panel .outfit {padding:8px;gap:6px;border-color:#956a4759}
+#panel .outfit:disabled {opacity:1;cursor:default;filter:none}
+#panel .equipped {border:2px solid #176a59;background:#e2e8cc}
+.equipped span {color:#116052}
+#panel .outfit canvas {
+  display:block;
+  position:static;
+  width: min(100%, 48dvmin);
+  height:auto;
+}
+@media (max-height:480px),(max-width:480px){
+  #panel:is([data-mode="road"],[data-mode="fork"],[data-mode="wardrobe"]){padding:14px 22px;gap:6px}
+  #panel:is([data-mode="road"],[data-mode="fork"],[data-mode="wardrobe"]) h2:after{display:none}
+  #panel .routeCard {gap:5px;padding:8px}
+  #panel .routeCard span {font-size:12px}
+  #panel .outfit canvas {width:min(100%,35dvmin)}
+}

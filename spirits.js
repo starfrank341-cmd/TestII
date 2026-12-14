@@ -224,7 +224,8 @@ function chainDash(h) {
   h.chain = time <= h.chainUntil ? h.chain + 1 : 1;
   h.chainUntil = time + 2.5;
   h.longest = Math.max(h.longest, h.chain);
-  if (h.wind) h.recharge = Math.max(0, h.recharge - 2);
+  if (h.wind)
+    h.recharge = Math.max(0, h.recharge - (alternate("blizzard") ? 6 : 2));
   if (h.chain >= 2) {
     score += 100 * Math.min(h.chain, 5);
     burst(h.x, h.y, "#ffc54f", 15);
@@ -262,7 +263,11 @@ function logResult(reason) {
     seconds: Math.round(time),
     reason,
     chain: hero.longest,
-    skills: hero.skills.slice(),
+    skills: [
+      ...hero.skills,
+      ...hero.branches.map((k) => branches[k][0]),
+      ...(hero.pact.name ? [hero.pact.name] : []),
+    ],
   };
   history4 = [row, ...history4].slice(0, 50);
   try {

@@ -97,13 +97,15 @@ function technique() {
   const h = hero;
   h.swing = 0.28;
   h.flourish = flourishDuration[h.kind];
-  h.recharge = (h.charm === 1 ? 15 : 18) * (hasRelic(4) ? 0.8 : 1);
+  h.recharge =
+    (h.charm === 1 ? 15 : 18) * (hasRelic(4) ? 0.8 : 1) * (h.pact.art || 1);
   if (hasRelic(6) && !h.bloom) {
     h.hp = Math.min(h.max, h.hp + 1);
     h.bloom = true;
   }
   chime();
   announce(arts[h.kind][0]);
+  progressTask("art");
   if (h.star) {
     for (const e of foes
       .filter((e) => e.hp > 0)
@@ -364,6 +366,7 @@ function validSave(save) {
     [...l.charms, -1].includes(cp.charm ?? -1) &&
     Array.isArray(cp.skills) &&
     cp.skills.length === 4 * cp.cleared &&
+    validBranches(cp) &&
     cp.skills.every((n) => skillRegistry.has(n))
   );
 }

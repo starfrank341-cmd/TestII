@@ -101,6 +101,7 @@ with sync_playwright() as app:
         p.wait_for_selector('.choice')
         assert p.locator('.choice').count() == 3
         p.locator('.choice').first.click()
+        if p.evaluate("mode==='fork'"): p.locator(".routeCard").first.click()
         assert p.evaluate('wave') == wave+1
     p.evaluate("skipScene();hurt(foes.find(e=>e.type==='lord'),1000,0)")
     p.get_by_text('Босс повержен').wait_for()
@@ -108,6 +109,7 @@ with sync_playwright() as app:
     p.get_by_text('Сохранить и выйти').click()
     p.reload()
     p.click('#continue', timeout=3000)
+    p.locator(".routeCard").first.click(timeout=3000)
     assert p.evaluate('totalWave()===6 && !localStorage.roninCheckpoint')
     assert saved == p.evaluate('[score,kills,hero.skills,hero.power,hero.range,runId]')
     assert p.evaluate("""() => {
@@ -123,11 +125,13 @@ with sync_playwright() as app:
             p.wait_for_selector('.choice', timeout=3000)
             assert len(set(p.locator('.choice').all_text_contents())) == 3
             p.locator('.choice').first.click()
+            if p.evaluate("mode==='fork'"): p.locator(".routeCard").first.click()
             assert p.evaluate('totalWave()') == chapter*5+wave+1
         p.evaluate("skipScene();hurt(foes.find(e=>e.type==='lord'),1000,0)")
         p.get_by_text('Босс повержен').wait_for(timeout=3000)
         if chapter<4:
             p.get_by_text('Идти дальше').click()
+            p.locator(".routeCard").first.click(timeout=3000)
             assert p.evaluate('cleared===chapter && hero.hp===hero.max')
             if chapter==1:
                 assert p.evaluate("""() => {
@@ -144,21 +148,21 @@ with sync_playwright() as app:
     p.click('#scores')
     assert p.locator('td').count() == 8
     assert p.evaluate('stats') == dict(runs=2, wins=1, boss=1)
-    # Five chapters grant 5 × (4 + 3) jade. Restoring must not pay twice.
-    assert p.evaluate("legacy.jade===35")
+    # Five chapters grant 5 × (4 + 3) jade plus 2 for the snow objective. Restoring must not pay twice.
+    assert p.evaluate("legacy.jade===37")
     p.keyboard.press("Escape")
     p.click("#pick")
     p.locator(".character").nth(1).click()
     p.reload()
     p.click("#start")
     p.wait_for_function("hero.kind===1 && shots.some(s=>s.spirit)",timeout=3000)
-    assert p.evaluate("legacy.jade===32 && hero.max===4")
+    assert p.evaluate("legacy.jade===34 && hero.max===4")
     p.evaluate("home()")
     p.click("#pick")
     p.locator(".character").nth(2).click()
     p.click("#panel .primary")
     assert p.evaluate("""() => {
-        if(legacy.jade!==25 || hero.kind!==2 || hero.max!==5)return false;
+        if(legacy.jade!==27 || hero.kind!==2 || hero.max!==5)return false;
         foes=[];spawn("brute",hero.x+120,hero.y);
         classSkills(.01,true);
         if(foes[0].hp!==4||!fx.some(f=>f.kind==="bolt"))return false;
@@ -555,6 +559,7 @@ with sync_playwright() as app:
     }""")
     a.reload()
     a.tap('#continue')
+    a.locator(".routeCard").first.click(timeout=3000)
     assert a.evaluate('chapter===1 && hero.origin===6 && stopIndex()===0 && collected(0)===7')
     assert a.evaluate("""() => {
         for(let k=0;k<3;k++){
@@ -605,6 +610,7 @@ with sync_playwright() as app:
     }""")
     six.click('#panel .primary')
     six.get_by_text("Идти дальше",exact=True).click()
+    six.locator(".routeCard").first.click()
     assert six.evaluate("mode==='run'&&wave===1&&encounter()===0")
     six.reload()
     six.evaluate('sanctuary()')
@@ -631,6 +637,7 @@ with sync_playwright() as app:
     }""")
     six.reload()
     six.click('#continue')
+    six.locator(".routeCard").first.click(timeout=3000)
     assert six.evaluate("veteran()&&hasRelic(6)&&chapter===1")
     assert six.evaluate("""()=>{
       legacy.hard=false;legacy.relic=-1;
@@ -663,6 +670,87 @@ with sync_playwright() as app:
         }
       }
       return keys.size===14;
+    }""")
+    # Alternate branches survive both local checkpoints and portable saves.
+    seven=boot(browser,780,360,True)
+    seven.tap("#pick")
+    seven.tap(".looksLink")
+    assert seven.locator(".outfit").last.is_disabled()
+    for i in range(3):
+        seven.locator(".tailors button").nth(i).tap()
+        assert seven.evaluate("""()=> {
+          const cards=[...document.querySelectorAll(".outfit canvas")];
+          return cards.length===2&&cards[0].toDataURL()!==cards[1].toDataURL()&&!legacy.looks;
+        }""")
+    seven.evaluate("legacy.trials=1;wardrobe(0)")
+    seven.locator(".outfit").last.tap()
+    seven.reload()
+    assert seven.evaluate("legacy.looks===1")
+    seven.evaluate("""()=>{
+        resetRun(0);nextWave();
+        hero.skills=[...paths[4].pair,...paths[0].pair];
+        hero.skills.forEach(n=>skillRegistry.get(n)());
+        forkAfterCard("Тень ронина");
+    }""")
+    seven.tap(".other")
+    assert seven.evaluate("""()=>{
+        if(hero.echo||!hero.siphon||!alternate("echo"))return false;
+        cleared=1;suspendRun();
+        const good=snapshot(),bad=structuredClone(good);
+        bad.checkpoint.branches=["storm"];
+        return validSave(good)&&!validSave(bad);
+    }""")
+    seven.reload()
+    seven.tap("#continue")
+    assert seven.evaluate("mode==='road'&&alternate('echo')")
+    seven.tap(".curse")
+    assert seven.evaluate("""()=>{
+      if(hero.echo||!hero.siphon||!hero.pact.task)return false;
+      shots=[];shadowVolley(hero,0);
+      if(shots.length!==1||shots[0].power!==7)return false;
+      const jade=legacy.jade;
+      for(let i=0;i<5;i++)progressTask("clean");
+      if(legacy.jade!==jade+2)return false;
+      for(let i=1;i<=7;i++){
+        resetRun();chapter=i;crossroads();
+        document.querySelector(".routeCard").click();
+        if(hero.pact.name!==shrines[i%7][1])return false;
+      }
+      return true;
+    }""")
+    assert seven.evaluate("""()=>{
+      const types=new Set();
+      for(let i=0;i<3;i++){
+        resetRun();hero.origin=i;wave=2;nextWave();foes=[];
+        eliteIn=0;events(.01);
+        const e=foes[0];types.add(e.type);
+        if(!e.elite)return false;
+        e.x=hero.x+120;e.y=hero.y;e.warn=.001;e.a=0;moveEnemy(e,.01);
+        if(e.type==="monk"&&shots.length!==8)return false;
+        if(e.type==="hunter"&&e.wait!==1.25)return false;
+        if(e.type==="brute"){
+          const v=e.v;hurt(e,Math.ceil(e.hp/2),0);
+          if(!e.enraged||e.v<=v)return false;
+        }
+        draw();
+      }
+      return types.size===3;
+    }""")
+    assert seven.evaluate("""()=>{
+      resetRun();hero.skills=paths.flatMap(p=>p.pair);
+      hero.skills.forEach(n=>skillRegistry.get(n)());
+      hero.branches=paths.map(p=>p.key);
+      nextWave();foes=[];
+      if(paths.some(p=>hero[p.key]))return false;
+      hero.recharge=10;chainDash(hero);if(hero.recharge!==4)return false;
+      spawn("lord",hero.x+310,hero.y);
+      const e=foes[0];gainSparks(hero.need);
+      if(e.hp!==e.max-hero.nova||hero.shield)return false;
+      e.x=hero.x+50;hero.swings=2;freeze=0;step(1/120);
+      if(!shots.some(s=>s.gold&&s.power===9))return false;
+      shots=[];e.x=hero.x+125;e.burn=4;e.burnTimer=0;
+      const hp=e.hp;hero.dash=.001;hero.hits=new Set([e.id]);step(1/120);
+      return e.hp===hp-7-2;
     }""")
     browser.close()
     assert not errors, errors
