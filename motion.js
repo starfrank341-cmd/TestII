@@ -1,70 +1,33 @@
 "use strict";
 const quietMotion = matchMedia("(prefers-reduced-motion: reduce)");
-// Fixed foot anchors in the two transparent atlases.
-function friend(ctx, id, frame, height, feet) {
-  const img = $("#friends");
-  if (!img.naturalWidth) return;
-  const y = [0, 360, 717][id],
-    base = [358, 716, 1080][id];
-  const s = height / [350, 352, 363][id];
-  ctx.drawImage(
-    img,
-    frame * 362,
-    y,
-    362,
-    base - y + 1,
-    -181 * s,
-    feet - (base - y) * s,
-    362 * s,
-    (base - y + 1) * s,
-  );
-}
-function sprint(ctx, id, frame, height, feet) {
-  const img = $("#sprint");
-  if (!img.naturalWidth) return friend(ctx, id, 0, height, feet);
-  const s = height / 270;
-  ctx.drawImage(
-    img,
-    frame * 296,
-    [0, 296, 592][id],
-    294,
-    294,
-    -147 * s,
-    feet - 281 * s,
-    294 * s,
-    294 * s,
-  );
+// Paint one transparent dash impression per hero, reused by all trailing ghosts.
+const impressions = [];
+function dashPose(ctx, id) {
+  if (!impressions[id]) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 300;
+    canvas.height = 220;
+    const pen = canvas.getContext("2d");
+    pen.translate(150, 140);
+    figure(pen, id, 148, 48, { dash: 1 });
+    impressions[id] = canvas;
+  }
+  ctx.drawImage(impressions[id], -75, -70, 150, 110);
 }
 function heroMotion(ctx, h) {
-  const id = hero.kind,
-    motion = !quietMotion.matches;
-  if (h !== hero || h.dash > 0) {
-    if (id === 1) sprint(ctx, id, 5, 71, 21);
-    else sprint(ctx, id, 4, 74, 24);
-  } else if (h.hp <= 0 || h.recoil > 0) {
-    friend(ctx, id, 1, 74, 24);
-  } else if (h.swing > 0) {
-    const t = clamp(1 - h.swing / 0.26, 0, 1),
-      swing = motion ? Math.sin(t * Math.PI) : 0;
-    if (id === 0) {
-      ctx.translate(7 * swing, 0);
-      ctx.rotate(0.13 * swing);
-      sprint(ctx, id, t < 0.22 ? 4 : 5, 73, 24);
-    } else if (id === 1) {
-      sprint(ctx, id, 5, 72, 24 - 7 * swing);
-      diamond(35, -21 - 7 * swing, 5 + 3 * swing, "#76ffef");
-    } else {
-      ctx.translate(8 * swing, 0);
-      ctx.rotate(-0.16 * swing);
-      sprint(ctx, id, t < 0.55 ? 5 : 4, 74, 24);
-    }
-  } else if (h.running) {
-    const f = Math.floor(h.walk * [0.91, 0.8, 1.08][id]) % 4;
-    sprint(ctx, id, f, 73, 24);
-  } else {
-    const breath = motion ? Math.sin(time * [3, 2.4, 4][id]) * 1.6 : 0;
-    friend(ctx, id, 0, 73 + breath, 24);
-  }
+  const id = hero.kind;
+  if (h !== hero || h.dash > 0) return dashPose(ctx, id);
+  const moving = h.running && h.hp > 0 && h.recoil <= 0;
+  const cast =
+    h.swing > 0 ? Math.sin(Math.PI * clamp(h.swing / 0.26, 0, 1)) : 0;
+  const clock = quietMotion.matches ? 0 : time;
+  figure(ctx, id, 74, 24, {
+    clock,
+    run: moving ? 1 : 0,
+    phase: h.walk,
+    cast,
+    hit: h.hp <= 0 ? 1 : clamp(h.recoil / 0.21, 0, 1),
+  });
 }
 function celebrate(x, y, size, t) {
   const id = hero.kind,
@@ -81,9 +44,9 @@ function celebrate(x, y, size, t) {
     const wind = clamp(t / 0.16, 0, 1);
     if (id === 0) {
       c.translate(-125 + 118 * wind, 0);
-      sprint(c, 0, wind < 1 ? 4 : 5, 215, 0);
+      figure(c, 0, 215, 0, { dash: 1 - wind, cast: wind });
     } else if (id === 1) {
-      sprint(c, 1, 5, 218, -32 * wind);
+      figure(c, 1, 218, -32 * wind, { cast: wind });
       for (let i = 0; i < 6; i++)
         diamond(
           88 * Math.cos(t * 10 + (i * TAU) / 6),
@@ -94,14 +57,14 @@ function celebrate(x, y, size, t) {
     } else {
       c.translate(100 - 110 * wind, 0);
       c.scale(-1, 1);
-      sprint(c, 2, 4, 220, 0);
+      figure(c, 2, 220, 0, { dash: 1 - wind * 0.4, cast: wind });
     }
   } else if (id === 0) {
     // Recover, stand, bow from the feet, then look back up.
     const bow = Math.sin(Math.PI * part(0.34, 0.91)) ** 2;
     const stand = part(0.1, 0.32);
-    c.rotate(bow * 0.31);
-    friend(c, 0, u < 0.19 || bow > 0.76 ? 1 : 0, 218 + 22 * stand, 0);
+
+    figure(c, 0, 235, 0, { bow, cast: 1 - stand, clock: t * 3 });
   } else if (id === 1) {
     const p = part(0.12, 0.83),
       lift = arc(p);
@@ -119,7 +82,7 @@ function celebrate(x, y, size, t) {
     c.save();
     c.translate(20 * Math.sin(TAU * p), -78 * lift);
     c.rotate(-0.15 * Math.sin(TAU * p));
-    friend(c, 1, u < 0.12 ? 1 : u < 0.83 ? 2 : u < 0.9 ? 3 : 0, 230, 0);
+    figure(c, 1, 230, 0, { joy: lift, clock: t * 3, cast: 1 - part(0, 0.15) });
     c.restore();
     orbit(true);
   } else {
@@ -128,7 +91,7 @@ function celebrate(x, y, size, t) {
     if (p > 0 && p < 1) {
       c.translate(0, -95 - 104 * lift);
       c.rotate(TAU * p);
-      friend(c, 2, p < 0.26 || p > 0.74 ? 2 : 1, 205, 96);
+      figure(c, 2, 205, 96, { joy: lift, clock: t * 3 });
     } else {
       if (u > 0.69) {
         const k = part(0.69, 0.94);
@@ -149,7 +112,11 @@ function celebrate(x, y, size, t) {
           );
         c.globalAlpha = 1;
       }
-      friend(c, 2, u < 0.76 ? 1 : 3, 237, 0);
+      figure(c, 2, 235, 0, {
+        wink: part(0.75, 0.91),
+        dash: 1 - part(0.69, 0.86),
+        clock: t * 3,
+      });
     }
   }
   c.restore();
@@ -296,7 +263,7 @@ function drawScene() {
     c.save();
     c.translate(x, y);
     c.rotate(-0.29 * t);
-    friend(c, hero.kind, t < 0.22 ? 0 : 1, size * 0.64, size * 0.3);
+    figure(c, hero.kind, size * 0.64, size * 0.3, { hit: ease(t * 2) });
     c.restore();
   } else if (entry) {
     sceneBoss(
@@ -407,6 +374,26 @@ function drawScene() {
       ? encounters[encounter()][2]
       : "Волна " + totalWave() + " пройдена";
   text(subtitle, leftX, H * 0.56, Math.min(25, W * 0.024), white, "left");
+  if (kind === "victory") {
+    const voices = [
+      ["Путь свободен.", "Честь достойному сопернику.", "Пора в дорогу."],
+      [
+        "Слышишь? Птицы вернулись!",
+        "Теперь здесь снова тихо.",
+        "Смотри, ещё одна звезда!",
+      ],
+      ["И кто тут молния?", "А можно ещё раз?", "Даже шарф не помял!"],
+    ];
+    const quote = voices[hero.kind][encounter() % 3];
+    text(
+      roster[hero.kind].name + "  «" + quote + "»",
+      leftX,
+      H * 0.666,
+      Math.min(21, W * 0.019),
+      "#ffda89",
+      "left",
+    );
+  }
   text(
     hero.practice
       ? "ТРЕНИРОВКА"

@@ -35,7 +35,7 @@ function shadowFigure(id) {
     mask.height = 100;
     const ctx = mask.getContext("2d");
     ctx.translate(53, 53);
-    sprint(ctx, id, 4, 92, 40);
+    figure(ctx,id,92,40,{dash:1});
     ctx.globalCompositeOperation = "source-in";
     const fill = ctx.createLinearGradient(-60, 0, 64, 0);
     fill.addColorStop(0, "#2c124033");

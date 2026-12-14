@@ -313,7 +313,7 @@ with sync_playwright() as app:
     }""")
     # Intro, victory and defeat use a separate clock and allow skipping.
     assert p.evaluate("""() => {
-        if(!['friends','sprint','march','lands'].every(id=>document.getElementById(id).naturalWidth>0))return false;
+        if(!['march','lands'].every(id=>document.getElementById(id).naturalWidth>0))return false;
         practice(2);
         if(scene?.kind!=='intro'||mode!=='scene')return false;
         const before=time;sceneFrame(.24);drawScene();
@@ -343,6 +343,24 @@ with sync_playwright() as app:
             hero.inv=0;damage();draw();if(!hero.recoil)return false;
         }
         home();return true;
+    }""")
+    assert p.evaluate("""() => {
+        const stage=document.createElement("canvas");
+        stage.width=stage.height=160;
+        const pen=stage.getContext("2d");
+        pen.translate(80,115);
+        const pictures=new Set();
+        for(let id=0;id<3;id++){
+            for(const pose of [{},{run:1,phase:1.5},{dash:1},{cast:1},{hit:1}]){
+                pen.clearRect(-80,-115,160,160);
+                figure(pen,id,90,20,pose);
+                if(!pen.getImageData(0,0,160,160).data.some(x=>x))return false;
+                pictures.add(stage.toDataURL());
+            }
+        }
+        resetRun();nextWave();hero.x=W-20;hero.y=H/2;
+        keys.clear();keys.add('KeyD');step(.01);keys.clear();
+        return pictures.size===15&&!hero.running&&!hero.walk;
     }""")
     p.close()
 

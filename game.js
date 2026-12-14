@@ -633,7 +633,7 @@ function saveLegacy() {
 }
 saveLegacy();
 function paintPortrait(ctx, id, height, y) {
-  friend(ctx, id, 0, height, y + height);
+  figure(ctx, id, height * 0.95, y + height);
 }
 function showRoster() {
   dialog(
@@ -2040,11 +2040,14 @@ function step(dt) {
     h.dy = y;
   }
   if (x) h.face = Math.sign(x);
-  h.running = !!(x || y);
-  h.walk += h.running ? dt * 13 : 0;
+  const beforeX = h.x,
+    beforeY = h.y;
   const speed = rushing ? 1460 : hero.charm === 0 ? 263 : 235;
   h.x = clamp(h.x + x * dt * speed, 20, W - 20);
   h.y = clamp(h.y + y * dt * speed, 82, H - 22);
+  const travel = Math.hypot(h.x - beforeX, h.y - beforeY);
+  h.running = !rushing && travel > 0.001;
+  if (h.running) h.walk += (travel * TAU) / [66, 60, 62][h.kind];
   if (rushing) {
     for (const e of foes)
       if (e.hp > 0 && dist(e, h) < e.r + 32 && !h.hits.has(e.id)) {
@@ -2387,8 +2390,7 @@ function warrior(h) {
 
   c.shadowColor = "#fff3ba";
   c.shadowBlur = 6;
-  if (atlas.naturalWidth) heroMotion(c, h);
-  else oval(c, red, 0, 0, 19);
+  heroMotion(c, h);
   c.restore();
 }
 function enemy(e) {
