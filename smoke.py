@@ -107,7 +107,7 @@ with sync_playwright() as app:
     assert p.evaluate("""() => {
         strikeIn=0;updateStrikes(.01);
         if(hazards.length!==3)return false;
-        hero.inv=0;const hp=hero.hp;updateStrikes(1.5);
+        hero.inv=0;hero.shield=false;const hp=hero.hp;updateStrikes(1.5);
         return hero.hp===hp-1 && hazards.length===0;
     }""")
     # Keep advancing until the unique upgrades are exhausted.
@@ -275,9 +275,31 @@ with sync_playwright() as app:
         time+=3;chainDash(hero);
         return hero.chain===1&&hero.longest===3;
     }""")
+    # Footfalls track travel, without advancing on idle, knockback or a rush.
+    assert p.evaluate("""() => {
+        start();foes=[];
+        for (const [type,row] of Object.entries({wisp:0,hunter:0,brute:1,guard:1,caller:2,monk:2,lantern:-1})){
+            spawn(type,100,200);
+            const e=foes.at(-1);
+            if(gaitRow(e)!==row)return false;
+            advanceGait(e,99,200,.01);paintEnemy(c,e);
+            if(row<0){if(e.gait!==undefined)return false;continue}
+            if(!e.walking||e.heading!==1)return false;
+            const first=e.gait;
+            advanceGait(e,100,200,.01);
+            if(e.walking||e.gait!==first)return false;
+            e.kx=180;advanceGait(e,98,200,.01);
+            if(e.walking||!e.skid||e.gait!==first)return false;
+            e.kx=0;e.rush=.2;advanceGait(e,94,200,.01);
+            if(e.walking||e.gait!==first)return false;
+            e.rush=0;advanceGait(e,101,200,.01);
+            if(e.heading!==-1||e.gait===first)return false;
+        }
+        draw();home();return true;
+    }""")
     # Intro, victory and defeat use a separate clock and allow skipping.
     assert p.evaluate("""() => {
-        if(!['action','stride'].every(id=>document.getElementById(id).naturalWidth===1200))return false;
+        if(!['action','stride','march'].every(id=>document.getElementById(id).naturalWidth===1200))return false;
         practice(2);
         if(scene?.kind!=='intro'||mode!=='scene')return false;
         const before=time;sceneFrame(.24);drawScene();

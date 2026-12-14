@@ -722,3 +722,124 @@ main .primary {
     font-size: 13px;
   }
 }
+/* Ink, lacquer and stamped brass */
+nav button,
+.close,
+#boost,
+#technique {
+  color: #ffedc8;
+  border: 1.5px solid #f3cb81;
+  background: radial-gradient(circle at 40% 24%, #493632, #1e1517 76%);
+  box-shadow:
+    0 0 0 2px #241412,
+    0 3px 6px #160e0a77,
+    inset 0 0 0 3px #241514,
+    inset 0 0 0 4px #dca35a70;
+}
+nav button:hover,
+.close:hover {
+  color: #ffcb6b;
+}
+#boost:not(.charging) {
+  background: radial-gradient(ellipse at 42% 30%, #13745f, #113431 78%);
+}
+#boost,
+#technique {
+  border-width: 2px;
+}
+#boost:before,
+#technique:before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border: 1.5px solid #f5ce85aa;
+  border-left-color: transparent;
+  border-bottom-color: transparent;
+  transform: rotate(-25deg);
+  border-radius: 50%;
+  pointer-events: none;
+}
+#boost svg {
+  width: 49px;
+  height: 49px;
+  filter: drop-shadow(0 2px 2px #1119);
+}
+#technique {
+  background: radial-gradient(
+    ellipse at 35% 36%,
+    var(--art, #b52511) 15%,
+    #23141bf5 100%
+  );
+  font-size: 14px;
+  text-shadow: 0 1px 3px #210c0c;
+}
+#daily {
+  background: linear-gradient(112deg, #161119, #3b2b42 55%, #161119);
+  box-shadow:
+    0 0 0 2px #211721,
+    inset 0 0 0 3px #211721,
+    inset 0 0 0 4px #e7b66663;
+  border-radius: 1px;
+}
+#menu .menuGrid {
+  margin-top: 0.95em;
+  gap: 0.22em 0.4em;
+  width: 21.7em;
+  grid-template-columns: 1fr 1.08fr;
+}
+#menu .menuGrid button {
+  border: 0;
+  border-bottom: 1px solid #7d4a2d68;
+  font-weight: 800;
+  gap: 0.4em;
+  background: linear-gradient(100deg, #fff1ce00, #fff1ce8a, #fff1ce00);
+}
+#menu .menuGrid button:hover {
+  background: #ffefd6bb;
+}
+#menu .menuGrid svg {
+  flex-shrink: 0;
+}
+#menu #profile {
+  font-size: 0.84em;
+}
+#panel {
+  border: 3px solid #2c1816;
+  outline: 1px solid #be813f;
+  outline-offset: -8px;
+  border-radius: 1px;
+  box-shadow:
+    0 0 0 1px #e6bb75,
+    0 16px 48px #170e0970;
+}
+#panel h2 {
+  color: #341612;
+}
+#panel .choice {
+  border-radius: 1px;
+  box-shadow: 0 2px 0 #77351023;
+}
+#panel .choice:not(:disabled):hover {
+  outline: 2px solid #b47531;
+  outline-offset: -3px;
+}
+
+#menu .menuGrid button {
+  padding: 0 2px;
+  white-space: nowrap;
+  justify-content: flex-start;
+}
+#menu .menuGrid button:nth-child(even) {
+  padding-left: 0.6em;
+}
+#menu .menuGrid button:nth-child(odd) {
+  padding-left: 0.2em;
+}
+@media (max-aspect-ratio: 6/5) and (min-aspect-ratio: 5/6) {
+  .playing nav {
+    gap: 5px;
+  }
+  .playing #expand {
+    display: none;
+  }
+}

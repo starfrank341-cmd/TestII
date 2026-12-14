@@ -161,12 +161,10 @@ function artHud() {
   if (touch) {
     const label = wait ? String(wait) : "Приём";
     if (artButton.textContent !== label) artButton.textContent = label;
-    artButton.style.background = wait ? "#302622dd" : color;
+    artButton.style.setProperty("--art", wait ? "#352825" : color);
     artButton.ariaLabel = name + " · " + value;
   } else {
-    panelBox(W - 221, H - 63, 196, 43, wait ? "#211816ee" : color);
-    text("E · " + name, W - 123, H - 49, 15, white);
-    text(value, W - 123, H - 30, 14, "#ffdf89");
+    keyStrip(W - 251, "E", name, value, !wait);
   }
   if (h.thunder > 0)
     ring(h.x, h.y, 57, "#8227ed", 5, time * 5, (TAU * h.thunder) / 5);

@@ -230,7 +230,7 @@ function drawChain() {
   if (h.chainUntil <= time || !h.chain) return;
   const x = clamp(h.x, 90, W - 90),
     y = h.y < 180 ? h.y + 76 : h.y - 94;
-  panelBox(x - 78, y - 16, 156, 32, "#321814eb");
+  strip(x - 90, y - 19, 180, 40);
   text("Рывки ×" + h.chain, x, y, 18, "#ffe295");
   line(
     c,

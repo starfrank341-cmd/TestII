@@ -618,7 +618,7 @@ function saveLegacy() {
   } catch {
     persistent = false;
   }
-  $("#pick").textContent = "Герои · " + roster[legacy.chosen].name;
+  $("#pick").lastChild.textContent = "Герои · " + roster[legacy.chosen].name;
 }
 saveLegacy();
 function paintPortrait(ctx, id, height, y) {
@@ -1418,7 +1418,7 @@ function healthFeedback() {
     const x = clamp(h.x, 100, W - 100),
       y = h.y < 215 ? h.y + 96 : h.y - 125;
     const color = impact.blocked ? "#006a65" : "#a30f1b";
-    panelBox(x - 96, y - 18, 192, 36, color);
+    strip(x - 108, y - 21, 216, 44, color);
     text(
       impact.blocked ? "Щит спас" : "−1 ♥  " + impact.cause,
       x,
@@ -1436,7 +1436,7 @@ function healthFeedback() {
   if (!hit && streak?.until > time) {
     const x = W / 2,
       y = H * 0.21;
-    panelBox(x - 97, y - 19, 194, 38, "#321c10ec");
+    strip(x - 110, y - 23, 220, 48);
     text("Разгром ×" + streak.n, x, y, 23, "#ffda67");
   }
 }
@@ -2182,7 +2182,12 @@ function step(dt) {
       e.burn--;
       burst(e.x, e.y, "#ff6500", 4);
     }
-    if (e.hp > 0) moveEnemy(e, slow);
+    if (e.hp > 0) {
+      const x = e.x,
+        y = e.y;
+      moveEnemy(e, slow);
+      advanceGait(e, x, y, slow);
+    }
   }
   foes = foes.filter((e) => e.hp > 0);
   for (const f of fx) {
@@ -2394,9 +2399,17 @@ function paintEnemy(c, e) {
   c.translate(e.x, e.y);
   const size = (e.r / 18) * (boss || c.canvas !== field ? 1 : 1.32);
   c.scale(size, size);
-  oval(c, "#3d071ba8", 0, 15, 21, 7);
-  line(c, "#ff5135", 3, -12, 18, 0, 21, 12, 18);
-  c.translate(0, Math.sin(time * 6 + e.id) * 2.5);
+  const row = gaitRow(e);
+  const grounded = row >= 0 && $("#march").naturalWidth;
+  const flight = quietMotion.matches ? 0 : Math.sin(time * 4 + e.id);
+  if (grounded) {
+    oval(c, "#2f100f5c", 0, 20, 21, 5);
+    oval(c, "#35161577", 0, 20, 13, 3);
+  } else {
+    oval(c, "#27122359", 0, 26, 17 - flight * 3, 5);
+    c.translate(0, flight * 4 - 4);
+  }
+
   if (boss)
     drawRing(c, 0, 0, 28, eclipse() ? "#85217e" : region().color || red, 2);
   if (e.type === "hunter") {
@@ -2414,7 +2427,16 @@ function paintEnemy(c, e) {
   }
   c.save();
   const cell = boss && wave === 5 ? spiritCell() : -1;
-  if (hero && (cell >= 0 ? e.x < hero.x : e.x > hero.x)) c.scale(-1, 1);
+  const face =
+    e.warn > 0 || e.rush > 0
+      ? Math.cos(e.a)
+      : e.walking && e.heading
+        ? e.heading
+        : hero && hero.x < e.x
+          ? -1
+          : 1;
+  if (grounded ? face < 0 : hero && (cell >= 0 ? e.x < hero.x : e.x > hero.x))
+    c.scale(-1, 1);
   if (e.flash > 0) c.filter = "brightness(2)";
   else if (e.type === "caller") c.filter = "hue-rotate(-110deg)";
   else if (boss && chapter && cell < 0)
@@ -2423,7 +2445,8 @@ function paintEnemy(c, e) {
       : chapter % 2
         ? "hue-rotate(192deg)"
         : "saturate(1.7)";
-  if (cell >= 0) spiritImage(c, cell, 62);
+  if (grounded) footPose(c, e, row);
+  else if (cell >= 0) spiritImage(c, cell, 62);
   else if (e.type !== "lantern" && atlas.naturalWidth)
     sprite(c, big ? "oni" : monk ? "monk" : "wisp", big ? 56 : 54, -32);
   else oval(c, ink, 0, 0, 15);
@@ -2440,7 +2463,18 @@ function paintFx(f) {
   const t = 1 - f.life / f.total;
   c.save();
   c.translate(f.x, f.y);
-  if (f.kind === "dissolve") dissolve(f, t);
+  if (f.kind === "step") {
+    c.globalAlpha = 0.52 * (1 - t);
+    oval(c, "#6e3522", -f.dir * t * f.r, 0, f.r * (1 + t), 1.7);
+    for (let i = 0; i < 3; i++)
+      oval(
+        c,
+        "#f8deb4",
+        -f.dir * f.r * (0.6 + i * 0.6) * t,
+        -(i + 2) * t * 2,
+        1.4 + t * 1.3,
+      );
+  } else if (f.kind === "dissolve") dissolve(f, t);
   else if (f.kind === "bolt") {
     c.globalAlpha = 1 - t;
     for (const [color, w] of [
@@ -2539,10 +2573,17 @@ function dashIndicator() {
   }
 }
 function waveIndicator(boss) {
-  const w = Math.min(W - 336, wave === 5 ? 480 : 316);
+  const w = Math.min(
+    W - (W < 860 ? 402 : W < 950 ? 470 : 650),
+    wave === 5 ? 490 : 320,
+  );
   const x = W / 2,
     compact = w < 300;
-  panelBox(x - w / 2, 9, w, 64, "#231813f7", 9);
+  strip(x - w / 2 - 9, 7, w + 18, 75);
+  diamond(x, 12, 6, gold);
+  diamond(x, 12, 3, red);
+  line(c, "#cd9859", 1, x - w / 2 + 14, 12, x - 10, 12);
+  line(c, "#cd9859", 1, x + 10, 12, x + w / 2 - 14, 12);
   if (wave === 5) {
     const fraction = boss ? boss.hp / boss.max : 0;
     const label = compact ? encounters[encounter()][1] : bossName();
@@ -2598,49 +2639,7 @@ function hud() {
   hitBorder();
   const h = hero,
     small = W < 950;
-  c.save();
-  c.translate(small ? 14 : 30, 20);
-  const w = small ? 135 : 190;
-  const low = h.hp <= 2;
-  panelBox(-6, -10, w + 12, 88, low ? "#780e19" : "#231813f7");
-  text("♥", 2, 6, 25, "#ff5649", "left");
-  text(h.hp + " / " + h.max, w - 3, 6, 23, white, "right");
-  for (let i = 0; i < h.max; i++) {
-    const segment = w / h.max;
-    panelBox(
-      i * segment,
-      22,
-      segment - 2,
-      19,
-      i < h.hp
-        ? h.vigor && h.hp === h.max
-          ? "#ffbb35"
-          : "#ff413a"
-        : "#604a44",
-      2,
-    );
-  }
-  for (let i = 0; i < h.need; i++)
-    oval(
-      c,
-      i < h.charge ? "#ffc545" : "#806b58",
-      ((i + 0.5) * w) / h.need,
-      51,
-      4,
-    );
-  text(score + " очк.", 1, 67, 15, white, "left");
-  c.restore();
-  if (combo > 1 || h.slow > 0) {
-    c.save();
-    c.translate(small ? 14 : 30, 99);
-    panelBox(-6, 0, w + 12, 31, "#231813ed");
-    if (combo > 1) {
-      text("Серия ×" + combo, 2, 14, small ? 14 : 16, white, "left");
-      line(c, "#ffb13c", 3, -2, 28, -2 + ((w + 4) * comboTime) / 2.6, 28);
-    }
-    if (h.slow > 0) text("❄", w - 12, 15, 20, "#84e5ff");
-    c.restore();
-  }
+  statusInk(h, small);
   waveIndicator(foes.find((e) => e.type === "lord"));
   dashIndicator();
   drawChain();
@@ -2660,25 +2659,12 @@ function hud() {
       );
     }
   } else {
-    c.fillStyle = "#251b17ef";
-    c.fillRect(25, H - 62, 189, 39);
-    text(
-      ready
-        ? "ПРОБЕЛ   ·   Рывок"
-        : "Рывок   " + (Math.ceil(delay * 10) / 10).toFixed(1) + " с",
-      119,
-      H - 42,
-      16,
-      white,
-    );
-    line(
-      c,
-      red,
-      5,
-      25,
-      H - 23,
-      25 + 189 * (1 - delay / (h.dashDuration || h.cool)),
-      H - 23,
+    keyStrip(
+      15,
+      "ПРОБЕЛ",
+      "Рывок",
+      ready ? "Готово" : (Math.ceil(delay * 10) / 10).toFixed(1) + " с",
+      ready,
     );
   }
   if (banner > 0) {
@@ -2712,7 +2698,7 @@ function hud() {
           " · Призови кицунэ";
     const y = touch ? H - 41 : small ? H - 137 : H - 44;
     const w = noticeTime > 0 ? 420 : 270;
-    panelBox(W / 2 - w / 2, y - 17, w, 34, "#211917ee");
+    strip(W / 2 - w / 2 - 14, y - 20, w + 28, 43);
     text(msg, W / 2, y, 16, "#ffda82");
   }
   if (!chapter && wave === 1 && time < 11 && noticeTime <= 0) {
@@ -2724,8 +2710,7 @@ function hud() {
           : "WASD — движение   ·   Клик — рывок";
     const w = touch ? 390 : 385;
     const y = H - (touch || small ? 177 : 85);
-    c.fillStyle = "#faecd4ec";
-    c.fillRect(W / 2 - w / 2, y - 18, w, 36);
+    strip(W / 2 - w / 2 - 12, y - 21, w + 24, 43, "#faecd4f1");
     text(msg, W / 2, y, 16);
   }
 }
@@ -2776,8 +2761,8 @@ function draw() {
       }
     }
   ring(hero.x, hero.y, hero.range, "#4e2d2338", 1.6);
-  for (const f of fx) if (f.kind === "trail") paintFx(f);
-  for (const e of foes) enemy(e);
+  for (const f of fx) if (f.kind === "trail" || f.kind === "step") paintFx(f);
+  for (const e of [...foes].sort((a, b) => a.y - b.y)) enemy(e);
   for (const e of foes)
     if (e.intro > 0) {
       const x = clamp(e.x, 52, W - 52),
@@ -2814,7 +2799,7 @@ function draw() {
       oval(c, "#fffaeb", s.x, s.y, 5);
     }
   }
-  for (const f of fx) if (f.kind !== "trail") paintFx(f);
+  for (const f of fx) if (f.kind !== "trail" && f.kind !== "step") paintFx(f);
   c.restore();
   hud();
   if (mode === "run") artHud();

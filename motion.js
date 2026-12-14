@@ -297,3 +297,77 @@ function drawScene() {
   );
   c.restore();
 }
+
+// Footfall phase advances only on travel under the actor's own power.
+function gaitRow(e) {
+  if (e.type === "lantern") return -1;
+  if (e.type === "lord") return spiritCell() >= 0 ? -1 : 1;
+  if (e.type === "monk" || e.type === "caller") return 2;
+  return e.type === "brute" || e.type === "guard" ? 1 : 0;
+}
+function advanceGait(e, x, y, dt) {
+  const dx = e.x - x,
+    dy = e.y - y,
+    travel = Math.hypot(dx, dy);
+  const row = gaitRow(e);
+  if (row < 0) return;
+  const pushed = Math.hypot(e.kx, e.ky) > 65 || travel > dt * 800;
+  e.skid = pushed;
+  e.walking = !pushed && travel > dt * 6 && !(e.rush > 0 || e.warn > 0);
+  if (!e.walking) return;
+  if (Math.abs(dx) > travel * 0.12) e.heading = Math.sign(dx);
+  const period = e.r * (row === 1 ? 2.45 : 2.15);
+  const old = e.gait ?? (e.id * 0.381966) % 1;
+  const next = old + travel / period;
+  e.gait = next % 1;
+  if (
+    !quietMotion.matches &&
+    Math.floor(old * 2) !== Math.floor(next * 2) &&
+    fx.length < 160
+  ) {
+    const side = e.gait < 0.5 ? 1 : -1;
+    effect(
+      "step",
+      e.x + side * e.r * 0.35,
+      e.y + e.r * (e.type === "lord" ? 1.17 : 1.55),
+      0.22,
+      { r: e.r * 0.38, dir: e.heading || 1 },
+    );
+  }
+}
+function footPose(ctx, e, row) {
+  const sheet = $("#march");
+  const phase = e.gait || 0;
+  const index =
+    e.rush > 0
+      ? 0
+      : e.skid
+        ? 3
+        : e.warn > 0
+          ? 2
+          : e.walking
+            ? Math.floor(phase * 6)
+            : 1;
+  const factor = sheet.naturalWidth / 900;
+  const y = [0, 144, 302][row],
+    height = [144, 158, 148][row];
+  const base = [140, 298, 447][row];
+  const scale = (e.type === "lord" ? 57 : 53) / height;
+  const lean = e.rush > 0 ? 0.29 : e.warn > 0 ? -0.12 : e.skid ? -0.21 : 0;
+  ctx.translate(0, 21);
+  ctx.rotate(lean);
+  if (e.warn > 0) ctx.scale(1.05, 0.87);
+  const lift =
+    !quietMotion.matches && e.walking ? Math.sin(phase * Math.PI * 4) * 1.1 : 0;
+  ctx.drawImage(
+    sheet,
+    index * 150 * factor,
+    y * factor,
+    150 * factor,
+    height * factor,
+    -75 * scale,
+    (y - base) * scale + lift,
+    150 * scale,
+    height * scale,
+  );
+}
