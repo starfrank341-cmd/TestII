@@ -1032,6 +1032,7 @@ function nextWave() {
       : null;
   remaining = duration();
   spawnIn = 0.85;
+  spawnGroup = 0;
   foes = [];
   shots = [];
   fx = [];
@@ -1318,7 +1319,7 @@ function guide(back) {
     }),
   );
 }
-let eventIn, eventIndex, seals, fox, notice, noticeTime;
+let eventIn, eventIndex, seals, fox, notice, noticeTime, spawnGroup;
 function announce(msg) {
   notice = msg;
   noticeTime = 3;
@@ -1878,6 +1879,9 @@ function damage(cause = "Контакт") {
   if (hero.mask && !hero.maskUsed && hero.hp > 0) {
     hero.maskUsed = true;
     hero.shield = true;
+    hero.cd = hero.recharge = 0;
+    label(clamp(hero.x, 120, W - 120), Math.max(130, hero.y - 60),
+      "Маска · щит и приём", "#713894");
   }
   hero.inv = hasRelic(3) ? 1.65 : 1.15;
   shake = 9;
@@ -2121,6 +2125,13 @@ function step(dt) {
               ? "brute"
               : "wisp",
       );
+    }
+    // Extra pressure on late survival waves, including the first after a boss.
+    spawnGroup++;
+    if (campaign() && wave !== 5 && chapter >= 4 && foes.length < 65) {
+      const interval = Math.max(2, 8 - chapter);
+      if (spawnGroup % interval === 0)
+        spawn((spawnGroup / interval) % 2 ? "hunter" : "brute");
     }
     spawnIn =
       wave === 5 ? 1.85 : Math.max(0.54, 1.04 - 0.086 * wave - 0.065 * chapter);

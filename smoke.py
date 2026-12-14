@@ -176,6 +176,37 @@ with sync_playwright() as app:
         dash(0);step(1/120);
         return shots.every(s=>s.hits);
     }""")
+    # Ward absorbs the first hit. Only actual HP loss can trigger the mask.
+    assert p.evaluate("""()=>{
+        resetRun(0);
+        for(const name of ["Оберег","Маска они"])skillRegistry.get(name)();
+        nextWave();
+        const hp=hero.hp;
+        function hit(){hero.inv=0;damage()}
+        hero.cd=1;hero.recharge=10;hit();
+        if(hero.hp!==hp||hero.shield||hero.maskUsed||hero.cd!==1||hero.recharge!==10)return false;
+        hit();
+        if(hero.hp!==hp-1||!hero.shield||!hero.maskUsed||hero.cd||hero.recharge)return false;
+        hero.cd=1;hero.recharge=9;hit();hit();
+        if(hero.hp!==hp-2||hero.shield||hero.cd!==1||hero.recharge!==9)return false;
+        nextWave();
+        if(!hero.shield||hero.maskUsed)return false;
+        hero.shield=false;hero.charm=-1;hero.hp=1;hit();
+        return hero.hp===0&&!hero.shield&&!hero.maskUsed;
+    }""")
+    # Count the actual first groups of each chapter without incidental enemies.
+    assert p.evaluate("""()=>[3,4,5,6,9].every(depth=>{
+        resetRun(0);chapter=depth;nextWave();
+        for(let i=1;i<=8;i++){
+            foes=[];spawnIn=0;step(1/120);
+            const interval=Math.max(2,8-depth);
+            const extra=depth>=4&&i%interval===0;
+            if(foes.length!==(extra?2:1))return false;
+            if(extra&&foes[1].type!==(i/interval%2?"hunter":"brute"))return false;
+        }
+        nextWave();
+        return spawnGroup===0;
+    })""")
     # The first dash segment counts even moving away. No double hit.
     assert p.evaluate("""()=>{
         resetRun(0);nextWave();foes=[];
