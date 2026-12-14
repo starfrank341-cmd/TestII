@@ -142,6 +142,7 @@ function change(next) {
       "scores",
       "album",
       "roster",
+      "compare",
       "daily",
       "workshop",
       "dojo",
@@ -633,7 +634,7 @@ function saveLegacy() {
 }
 saveLegacy();
 function paintPortrait(ctx, id, height, y) {
-  figure(ctx, id, height * 0.95, y + height);
+  cel(ctx, id, 0, height * 0.95, y + height);
 }
 function showRoster() {
   dialog(
@@ -685,12 +686,17 @@ function showRoster() {
       ]),
     home,
   );
+  const compare = document.createElement("button");
+  compare.textContent = "Сравнить в движении";
+  compare.className = "compareLink";
+  compare.onclick = compareHeroes;
+  $("#panel .character").before(compare);
   document.querySelectorAll(".character").forEach((btn, i) => {
     btn.disabled = !legacy.owned.includes(i) && legacy.jade < roster[i].price;
     btn.classList.toggle("selected", legacy.chosen === i);
     const ctx = btn.querySelector("canvas").getContext("2d");
     ctx.translate(85, 0);
-    paintPortrait(ctx, i, 124, 3);
+    paintPortrait(ctx, i, 119, 5);
   });
 }
 $("#pick").onclick = showRoster;
@@ -973,6 +979,8 @@ function nextWave() {
     attack: 0,
     walk: 0,
     swing: 0,
+    flourish: 0,
+    alternateStrike: false,
     recoil: 0,
     running: false,
     slow: 0,
@@ -1062,6 +1070,7 @@ addEventListener("keydown", (e) => {
     if (mode === "layout") endLayout();
     else if (mode === "run") pause();
     else if (mode === "pause") resume();
+    else if (mode === "compare") showRoster();
     else if (mode === "guide" || mode === "paths") $("#panel .close").click();
     else if (
       [
@@ -2023,6 +2032,7 @@ function step(dt) {
   h.inv -= dt;
   h.recoil -= dt;
   h.swing -= dt;
+  h.flourish = Math.max(0, h.flourish - dt);
   h.attack -= dt;
   if (h.cd > 0 && h.cd <= dt) tone(680, 900, 0.12, 0.028);
   h.cd -= dt;
@@ -2034,7 +2044,14 @@ function step(dt) {
     if (h.storm) shots = shots.filter((s) => s.hits || dist(s, h) > 78);
     x = h.dx;
     y = h.dy;
-    effect("trail", h.x, h.y, 0.23, { face: h.face });
+    if (!quietMotion.matches) {
+      const face = Math.sign(x) || h.face;
+      effect("trail", h.x, h.y, 0.2, {
+        face,
+        a: Math.atan2(y, x * face),
+        frame: h.kind === 0 ? roninPose("rush", 1 - h.dash / 0.165)[0] : null,
+      });
+    }
   } else if (x || y) {
     h.dx = x;
     h.dy = y;
@@ -2100,6 +2117,7 @@ function step(dt) {
       h.face = Math.cos(a) > 0 ? 1 : -1;
       h.attack = h.rate;
       h.swing = 0.26;
+      if (h.kind !== 1) h.alternateStrike = !h.alternateStrike;
       h.charged = false;
       if (h.sun && ++h.swings % 3 === 0) {
         effect("nova", h.x, h.y, 0.4, { r: h.range * 2 });
@@ -2389,7 +2407,7 @@ function warrior(h) {
     c.globalAlpha *= 0.78;
 
   c.shadowColor = "#fff3ba";
-  c.shadowBlur = 6;
+  c.shadowBlur = 3;
   heroMotion(c, h);
   c.restore();
 }
@@ -2506,8 +2524,7 @@ function paintFx(f) {
         f.dy,
       );
   } else if (f.kind === "trail") {
-    c.globalAlpha = 0.32 * (1 - t);
-    warrior({ x: 0, y: 0, walk: 0, face: f.face });
+    dashEcho(c, f, t);
   } else if (f.kind === "text") {
     c.globalAlpha = Math.min(1, (1 - t) * 4);
     text(f.msg, 0, -45 * t, 20, f.color);
@@ -2875,6 +2892,8 @@ function frame(now) {
     else draw();
   } else if (!$("main").hidden) menuArt();
   else draw();
+  if (mode === "roster") rosterMotion();
+  if (mode === "compare") drawStudy(elapsed);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

@@ -35,7 +35,7 @@ function shadowFigure(id) {
     mask.height = 100;
     const ctx = mask.getContext("2d");
     ctx.translate(53, 53);
-    figure(ctx,id,92,40,{dash:1});
+    perform(ctx, id, 92, 40, "rush", 0.5);
     ctx.globalCompositeOperation = "source-in";
     const fill = ctx.createLinearGradient(-60, 0, 64, 0);
     fill.addColorStop(0, "#2c124033");
@@ -43,7 +43,9 @@ function shadowFigure(id) {
     fill.addColorStop(1, "#4c197e");
     ctx.fillStyle = fill;
     ctx.fillRect(-53, -53, 128, 100);
-    silhouettes[id] = mask;
+    if (document.getElementById(costume[id].sheet).naturalWidth)
+      silhouettes[id] = mask;
+    return mask;
   }
   return silhouettes[id];
 }

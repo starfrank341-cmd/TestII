@@ -1,123 +1,48 @@
 "use strict";
 const quietMotion = matchMedia("(prefers-reduced-motion: reduce)");
-// Paint one transparent dash impression per hero, reused by all trailing ghosts.
-const impressions = [];
-function dashPose(ctx, id) {
-  if (!impressions[id]) {
-    const canvas = document.createElement("canvas");
-    canvas.width = 300;
-    canvas.height = 220;
-    const pen = canvas.getContext("2d");
-    pen.translate(150, 140);
-    figure(pen, id, 148, 48, { dash: 1 });
-    impressions[id] = canvas;
-  }
-  ctx.drawImage(impressions[id], -75, -70, 150, 110);
-}
-function heroMotion(ctx, h) {
-  const id = hero.kind;
-  if (h !== hero || h.dash > 0) return dashPose(ctx, id);
-  const moving = h.running && h.hp > 0 && h.recoil <= 0;
-  const cast =
-    h.swing > 0 ? Math.sin(Math.PI * clamp(h.swing / 0.26, 0, 1)) : 0;
-  const clock = quietMotion.matches ? 0 : time;
-  figure(ctx, id, 74, 24, {
-    clock,
-    run: moving ? 1 : 0,
-    phase: h.walk,
-    cast,
-    hit: h.hp <= 0 ? 1 : clamp(h.recoil / 0.21, 0, 1),
-  });
-}
 function celebrate(x, y, size, t) {
   const id = hero.kind,
-    u = clamp((t - 0.29) / 0.71, 0, 1);
-  const part = (a, b) => clamp((u - a) / (b - a), 0, 1);
-  const arc = (p) => 4 * p * (1 - p);
-  const color = ["#ffb341", "#69ffff", "#e4a4ff"][id];
-  const ground = y + size * 0.35;
+    ground = y + size * 0.35;
+  const [, offset, lift = 0] = choreography[id]("win", t);
   c.save();
   c.translate(x, ground);
   c.scale(size / 380, size / 380);
-  oval(c, "#24141b77", 0, 0, 105, 14);
-  if (t < 0.29) {
-    const wind = clamp(t / 0.16, 0, 1);
-    if (id === 0) {
-      c.translate(-125 + 118 * wind, 0);
-      figure(c, 0, 215, 0, { dash: 1 - wind, cast: wind });
-    } else if (id === 1) {
-      figure(c, 1, 218, -32 * wind, { cast: wind });
-      for (let i = 0; i < 6; i++)
-        diamond(
-          88 * Math.cos(t * 10 + (i * TAU) / 6),
-          -140 + 80 * Math.sin(t * 10 + (i * TAU) / 6),
-          8,
-          color,
-        );
-    } else {
-      c.translate(100 - 110 * wind, 0);
-      c.scale(-1, 1);
-      figure(c, 2, 220, 0, { dash: 1 - wind * 0.4, cast: wind });
+  oval(c, "#24141b77", (offset || 0) * 236, 0, 89 - lift * 84, 13 - lift * 10);
+  function constellation(front) {
+    for (let j = 0; j < 10; j++) {
+      const a = (j * TAU) / 10 + t * 8;
+      if (Math.sin(a) > 0 !== front) continue;
+      const dx = 141 * Math.cos(a),
+        dy = -80 - 185 * lift + 39 * Math.sin(a) - dx * 0.32;
+      diamond(dx, dy, 5 + 14 * lift, "#69ffff");
+      diamond(dx, dy, 3, "#fffde6");
     }
-  } else if (id === 0) {
-    // Recover, stand, bow from the feet, then look back up.
-    const bow = Math.sin(Math.PI * part(0.34, 0.91)) ** 2;
-    const stand = part(0.1, 0.32);
-
-    figure(c, 0, 235, 0, { bow, cast: 1 - stand, clock: t * 3 });
-  } else if (id === 1) {
-    const p = part(0.12, 0.83),
-      lift = arc(p);
-    const orbit = (front) => {
-      for (let j = 0; j < 10; j++) {
-        const a = (j * TAU) / 10 + u * 7;
-        if (Math.sin(a) > 0 !== front) continue;
-        const dx = 145 * Math.cos(a),
-          dy = -83 - 95 * lift + 42 * Math.sin(a) - dx * 0.32;
-        diamond(dx, dy, 5 + 6 * lift, color);
-        diamond(dx, dy, 3, "#fffde6");
-      }
-    };
-    orbit(false);
-    c.save();
-    c.translate(20 * Math.sin(TAU * p), -78 * lift);
-    c.rotate(-0.15 * Math.sin(TAU * p));
-    figure(c, 1, 230, 0, { joy: lift, clock: t * 3, cast: 1 - part(0, 0.15) });
-    c.restore();
-    orbit(true);
-  } else {
-    const p = part(0.13, 0.69),
-      lift = arc(p);
-    if (p > 0 && p < 1) {
-      c.translate(0, -95 - 104 * lift);
-      c.rotate(TAU * p);
-      figure(c, 2, 205, 96, { joy: lift, clock: t * 3 });
-    } else {
-      if (u > 0.69) {
-        const k = part(0.69, 0.94);
-        c.globalAlpha = 1 - k;
-        for (const d of [-1, 1])
-          line(
-            c,
-            color,
-            5,
-            0,
-            0,
-            d * 94,
-            -38 * k,
-            d * 84,
-            -60 * k,
-            d * 160,
-            -140 * k,
-          );
-        c.globalAlpha = 1;
-      }
-      figure(c, 2, 235, 0, {
-        wink: part(0.75, 0.91),
-        dash: 1 - part(0.69, 0.86),
-        clock: t * 3,
-      });
-    }
+  }
+  if (id === 1) constellation(false);
+  if (id === 2 && t > 0.73 && t < 0.94) {
+    const k = windowPhase(t, 0.73, 0.94);
+    c.globalAlpha = 1 - k;
+    for (const d of [-1, 1])
+      line(
+        c,
+        "#e4a4ff",
+        5,
+        0,
+        0,
+        d * 94,
+        -38 * k,
+        d * 84,
+        -60 * k,
+        d * 160,
+        -140 * k,
+      );
+    c.globalAlpha = 1;
+  }
+  perform(c, id, 236, 0, "win", t);
+  if (id === 1) constellation(true);
+  if (id === 0 && t > 0.36 && t < 0.65) {
+    const p = windowPhase(t, 0.36, 0.65);
+    diamond(-96 + 204 * p, -92 + 28 * p, 14 * Math.sin(Math.PI * p), "#fff5b4");
   }
   c.restore();
 }
@@ -262,8 +187,7 @@ function drawScene() {
   if (fallen) {
     c.save();
     c.translate(x, y);
-    c.rotate(-0.29 * t);
-    figure(c, hero.kind, size * 0.64, size * 0.3, { hit: ease(t * 2) });
+    perform(c, hero.kind, size * 0.64, size * 0.3, "fall", t);
     c.restore();
   } else if (entry) {
     sceneBoss(

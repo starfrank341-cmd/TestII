@@ -313,7 +313,7 @@ with sync_playwright() as app:
     }""")
     # Intro, victory and defeat use a separate clock and allow skipping.
     assert p.evaluate("""() => {
-        if(!['march','lands'].every(id=>document.getElementById(id).naturalWidth>0))return false;
+        if(!['march','lands','ronin','aya','ren'].every(id=>document.getElementById(id).naturalWidth>0))return false;
         practice(2);
         if(scene?.kind!=='intro'||mode!=='scene')return false;
         const before=time;sceneFrame(.24);drawScene();
@@ -351,21 +351,52 @@ with sync_playwright() as app:
         pen.translate(80,115);
         const pictures=new Set();
         for(let id=0;id<3;id++){
-            for(const pose of [{},{run:1,phase:1.5},{dash:1},{cast:1},{hit:1}]){
+            const img=document.getElementById(costume[id].sheet);
+            for(const [j,[x,y,w,h]] of costume[id].frames.entries()){
+                if(x<0||y<0||x+w>img.naturalWidth||y+h>img.naturalHeight)return false;
                 pen.clearRect(-80,-115,160,160);
-                figure(pen,id,90,20,pose);
+                cel(pen,id,j,90,20);
                 if(!pen.getImageData(0,0,160,160).data.some(x=>x))return false;
                 pictures.add(stage.toDataURL());
             }
+            const frames=new Set();
+            for(const pose of ["rest","move","strike","rush","wound","skill","win","fall"]){
+                for(let n=0;n<=100;n++){
+                    const [f]=choreography[id](pose,n/100);
+                    if(!costume[id].frames[f])return false;
+                    frames.add(f);
+                    perform(pen,id,90,20,pose,n/100);
+                }
+            }
+            if(frames.size!==16)return false;
         }
         resetRun();nextWave();hero.x=W-20;hero.y=H/2;
         keys.clear();keys.add('KeyD');step(.01);keys.clear();
-        return pictures.size===15&&!hero.running&&!hero.walk;
+        return pictures.size===48&&!hero.running&&!hero.walk;
     }""")
     p.close()
 
     m = boot(browser, 390, 844, True)
     assert m.evaluate('rotated && W>H && field.width>field.height')
+    # Comparison includes locked heroes without mutating the profile.
+    before_gallery=m.evaluate("JSON.stringify(snapshot())")
+    m.tap('#pick')
+    m.tap('.compareLink')
+    assert m.evaluate('mode==="compare" && !hero')
+    m.tap('#slow')
+    assert m.evaluate('study.speed===.5')
+    m.tap('#still')
+    for i in range(8):
+        m.locator('.poses button').nth(i).tap()
+        assert m.evaluate('study.index')==i
+    age=m.evaluate('study.age')
+    m.wait_for_timeout(120)
+    assert m.evaluate('study.age')==age
+    m.tap('#still')
+    assert m.evaluate('study.speed===.5')
+    m.tap('#choices')
+    assert m.evaluate('mode==="roster" && JSON.stringify(snapshot())')==before_gallery
+    m.keyboard.press('Escape')
     m.evaluate('practice(0)')
     m.touchscreen.tap(180,420)
     assert m.evaluate("mode==='run' && hero.dash===0")

@@ -96,6 +96,7 @@ function technique() {
   if (mode !== "run" || hero.recharge > 0) return;
   const h = hero;
   h.swing = 0.28;
+  h.flourish = flourishDuration[h.kind];
   h.recharge = h.charm === 1 ? 15 : 18;
   chime();
   announce(arts[h.kind][0]);
