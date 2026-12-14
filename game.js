@@ -143,6 +143,8 @@ function change(next) {
       "album",
       "roster",
       "compare",
+      "sanctuary",
+      "ending",
       "daily",
       "workshop",
       "dojo",
@@ -241,6 +243,7 @@ $("#scores").onclick = () =>
         album,
         "primary",
       ],
+      ["Семь хранителей", sanctuary],
       ["Журнал забегов", showLog],
       ["В меню", home],
     ],
@@ -270,6 +273,10 @@ function pause() {
         "</b> · " +
         arts[hero.kind][1] +
         "<br>" +
+        (veteran() ? "Буря · " : "") +
+        (campaign() && hero.relic >= 0
+          ? trophies[hero.relic][0] + "<br>"
+          : "") +
         (hero.charm >= 0
           ? "Талисман · " + charms[hero.charm][1] + "<br>"
           : "") +
@@ -435,6 +442,8 @@ function suspendRun() {
     id: runId,
     kind: hero.kind,
     origin: hero.origin,
+    relic: hero.relic,
+    hard: hero.hard,
     charm: hero.charm,
     revived: !!hero.revived,
     longest: hero.longest,
@@ -470,6 +479,8 @@ $("#continue").onclick = () => {
   resetRun(data.kind === 1 || data.kind === 2 ? data.kind : 0);
   runId = data.id;
   hero.origin = data.origin ?? 0;
+  hero.relic = data.relic ?? -1;
+  hero.hard = data.hard ?? false;
   chapter = cleared = data.cleared;
   time = data.time;
   score = data.score;
@@ -490,17 +501,32 @@ $("#continue").onclick = () => {
 
 function passage() {
   cleared++;
+  const firstFinal = legacy.seven !== 127;
+  const bonus = grantSeal();
   const stamp = recordStop();
   hero.badges = collected(hero.kind);
   saveLegacy();
   score += 2000 + hero.hp * 100;
   chime();
   saveRun();
+  const show = () => passageMenu(stamp, bonus);
+  if (firstFinal && legacy.seven === 127) return ending(show);
+  show();
+}
+function passageMenu(stamp, bonus) {
   const next = region(chapter + 1);
   dialog(
     "passage",
     "Босс повержен",
-    "<p>+3 ◆ · Всего " +
+    "<p>" +
+      (bonus ? bonus + "<br>" : "") +
+      "Печатей " +
+      sealCount() +
+      "/7 · " +
+      trophies[encounter()][0] +
+      " · +" +
+      (veteran() ? 4 : 3) +
+      " ◆ · Всего " +
       legacy.jade +
       " ◆</p><p>" +
       bossName() +
@@ -630,6 +656,9 @@ function saveLegacy() {
   } catch {
     persistent = false;
   }
+  $("#start").lastChild.textContent = legacy.hard
+    ? "Начать · Буря"
+    : "Начать забег";
   $("#pick").lastChild.textContent = "Герои · " + roster[legacy.chosen].name;
 }
 saveLegacy();
@@ -681,6 +710,7 @@ function showRoster() {
       })
       .concat([
         ["Начать забег", start, "primary"],
+        ["Семь хранителей · " + sealCount() + "/7", sanctuary],
         ["Альбом странствий", album],
         ["Эволюции", () => showPaths(showRoster)],
       ]),
@@ -779,7 +809,7 @@ function classSkills(dt, rushing) {
 
 function reward() {
   if (hero.practice) return practiceResult(true);
-  legacy.jade += wave === 5 ? 3 : 1;
+  legacy.jade += (wave === 5 ? 3 : 1) + (veteran() ? 1 : 0);
   saveLegacy();
   if (wave === 5) return passage();
   hero.hp = wave === 4 ? hero.max : Math.min(hero.max, hero.hp + 1);
@@ -794,7 +824,7 @@ function offerSkills(replace) {
     "Выбери усиление",
     "<p>Волна " +
       totalWave() +
-      " · +1 ◆ · Всего " +
+      (veteran() ? " · +2 ◆ · Всего " : " · +1 ◆ · Всего ") +
       legacy.jade +
       " ◆</p>" +
       (choices.some((u) => paths.some((p) => p.pair.includes(u[1])))
@@ -918,6 +948,8 @@ function resetRun(kind = legacy.chosen) {
   hero = {
     kind,
     origin: 0,
+    relic: legacy.relic ?? -1,
+    hard: !!legacy.hard,
     badges: collected(kind),
     charm: legacy.equipped ?? -1,
     recharge: 0,
@@ -960,6 +992,19 @@ function nextWave() {
   hazards = [];
   strikeIn = 2.2;
   hero.shield = !!hero.ward;
+  hero.wounded = false;
+  hero.bloom = false;
+  if (hasRelic(5)) hero.charge = Math.min(hero.need - 1, hero.charge + 3);
+  hero.omen =
+    campaign() && wave >= 2 && wave < 5 && Math.random() < 0.24
+      ? {
+          x: W * 0.32,
+          y: H * 0.53,
+          star: Math.random() < 0.5,
+          wait: 8,
+          count: 0,
+        }
+      : null;
   remaining = duration();
   spawnIn = 0.85;
   foes = [];
@@ -1045,8 +1090,8 @@ function dash(a) {
   Object.assign(h, {
     dx: x,
     dy: y,
-    cd: h.thunder > 0 ? 0.65 : h.cool,
-    dashDuration: h.thunder > 0 ? 0.65 : h.cool,
+    cd: h.thunder > 0 ? 0.65 : h.cool * (hasRelic(1) ? 0.85 : 1),
+    dashDuration: h.thunder > 0 ? 0.65 : h.cool * (hasRelic(1) ? 0.85 : 1),
     dash: 0.165,
     inv: Math.max(h.inv, 0.48),
     hits: new Set(),
@@ -1070,6 +1115,8 @@ addEventListener("keydown", (e) => {
     if (mode === "layout") endLayout();
     else if (mode === "run") pause();
     else if (mode === "pause") resume();
+    else if (mode === "ending") $("#panel .close").click();
+    else if (mode === "sanctuary") home();
     else if (mode === "compare") showRoster();
     else if (mode === "guide" || mode === "paths") $("#panel .close").click();
     else if (
@@ -1645,8 +1692,10 @@ const types = {
 function spawn(type, x, y) {
   const [r, baseHP, v, points] = types[type],
     id = ++serial;
-  const hp =
-    baseHP + chapter * (type === "lord" ? 65 : type === "wisp" ? 0 : 2);
+  const hp = Math.ceil(
+    (baseHP + chapter * (type === "lord" ? 65 : type === "wisp" ? 0 : 2)) *
+      (veteran() ? 1.25 : 1),
+  );
   if (x === undefined) {
     const side = Math.floor(rnd(0, 4));
     x = rnd(15, W - 15);
@@ -1667,7 +1716,8 @@ function spawn(type, x, y) {
     hp,
     max: hp,
     armored: type === "guard",
-    v: v + (wave - 1) * 6 + Math.min(chapter * 9, 70),
+    v:
+      (v + (wave - 1) * 6 + Math.min(chapter * 9, 70)) * (veteran() ? 1.15 : 1),
     points,
     flash: 0,
     wait: rnd(1, 2),
@@ -1768,6 +1818,7 @@ function damage(cause = "Контакт") {
     burst(hero.x, hero.y, "#238387", 14);
     return;
   }
+  hero.wounded = true;
   if (hero.hp === 1 && hero.charm === 2 && !hero.revived) {
     hero.revived = true;
     hero.inv = 2;
@@ -1783,7 +1834,7 @@ function damage(cause = "Контакт") {
     hero.maskUsed = true;
     hero.shield = true;
   }
-  hero.inv = 1.15;
+  hero.inv = hasRelic(3) ? 1.65 : 1.15;
   shake = 9;
   combo = comboTime = 0;
   burst(hero.x, hero.y, red, 16);
@@ -1908,7 +1959,8 @@ function gainSparks(count) {
     effect("nova", h.x, h.y, 0.46, { r: 260 });
     burst(h.x, h.y, red, 30);
     for (const e of foes)
-      if (dist(e, h) < 260 + e.r) hurt(e, h.nova, 530, false, false);
+      if (dist(e, h) < 260 + e.r)
+        hurt(e, h.nova + (hasRelic(2) ? 6 : 0), 530, false, false);
     shots = shots.filter((s) => s.hits || dist(s, h) > 260);
   }
 }
@@ -1988,6 +2040,7 @@ function step(dt) {
     return;
   }
   events(dt);
+  omenTick(dt);
   if (wave === 2 && remaining < 19 - formation * 10) {
     spawn("monk");
     formation++;
@@ -2073,7 +2126,7 @@ function step(dt) {
           e.burn = 4;
           e.burnTimer = 0.5;
         }
-        hurt(e, h.force + (h.storm ? 3 : 0), 210, true);
+        hurt(e, h.force + (hasRelic(0) ? 2 : 0) + (h.storm ? 3 : 0), 210, true);
         shake = 4;
         if (h.hits.size === 3) {
           if (!h.longest) h.lessonWon = time + 1.25;
@@ -2615,7 +2668,10 @@ function waveIndicator(boss) {
   line(c, "#cd9859", 1, x + 10, 12, x + w / 2 - 14, 12);
   if (wave === 5) {
     const fraction = boss ? boss.hp / boss.max : 0;
-    const label = compact ? encounters[encounter()][1] : bossName();
+    const label =
+      compact || (w < 370 && bossName().length > 17)
+        ? encounters[encounter()][1]
+        : bossName();
     text(label, x - w / 2 + 12, 29, compact ? 16 : 21, white, "left");
     text(
       Math.ceil(fraction * 100) + "%",
@@ -2763,6 +2819,7 @@ function draw() {
   } else if (region().id || hero.day) paintStrikes();
   for (const e of foes) if (e.cast) drawCast(e.cast);
   paintEvents();
+  drawOmen();
   if (
     hero.lesson?.until > time &&
     hero.lesson.target.hp > 0 &&
@@ -2894,6 +2951,7 @@ function frame(now) {
   else draw();
   if (mode === "roster") rosterMotion();
   if (mode === "compare") drawStudy(elapsed);
+  if (mode === "ending") paintEnding();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

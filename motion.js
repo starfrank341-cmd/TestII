@@ -130,7 +130,15 @@ function drawScene() {
     fallen = kind === "fallen";
   const accent = fallen
     ? "#9b2518"
-    : ["#b12212", "#235e93", "#ce440f", "#702b89", "#06695c"][encounter()];
+    : [
+        "#b12212",
+        "#235e93",
+        "#ce440f",
+        "#702b89",
+        "#06695c",
+        "#18527c",
+        "#a82654",
+      ][encounter()];
   const ease = (n) => 1 - (1 - clamp(n, 0, 1)) ** 3;
   const arrive = ease(t * 4);
   const wide = W > 1000;
@@ -290,7 +298,7 @@ function drawScene() {
     "left",
   );
   const title = fallen ? roster[hero.kind].name : bossName();
-  const font = Math.min(62, W * 0.044);
+  const font = Math.min(62, W * (title.length > 17 ? 0.033 : 0.043));
   text(title, leftX, H * 0.417, font, white, "left");
   const subtitle = fallen
     ? "Волна " + totalWave() + "  ·  " + score + " очков"

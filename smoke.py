@@ -245,8 +245,8 @@ with sync_playwright() as app:
     assert p.locator('#logEntries p').count()==2
     p.keyboard.press('Escape')
     p.click('#dojo')
-    assert p.locator('.duel').count()==5
-    p.locator('.duel').last.click()
+    assert p.locator('.duel').count()==7
+    p.locator('.duel').nth(4).click()
     p.wait_for_function("playingTrack?.key==='gate' && playingTrack.node.loop", timeout=5000)
     assert p.evaluate("""() => {
         const before=JSON.stringify(snapshot()),n=history4.length;
@@ -510,6 +510,66 @@ with sync_playwright() as app:
         old.checkpoint=null;
         return restore(old)&&unlocked(4)&&!unlocked(5)&&collected(0)===0;
     }""")
+    six=boot(browser,1100,550)
+    assert six.evaluate("""()=>{
+      const initial=JSON.stringify(snapshot());
+      for(const i of [5,6]){
+        practice(i);skipScene();
+        const e=foes[0];
+        if(encounter()!==i||region().id!==i)return false;
+        for(const second of [false,true]){
+          e.hp=second?e.max/2:e.max;castSpirit(e);draw();
+          const p=e.cast;
+          hero.shield=false;hero.inv=0;hero.cd=1;
+          const hp=hero.hp;
+          if(i===5)hero.x=p.end;
+          else Object.assign(hero, {x:p.petals[1].x,y:p.petals[1].y});
+          moveSpirit(e,p.duration+.01);
+          if(hero.hp!==hp||(i===6&&hero.cd!==0))return false;
+          castSpirit(e);hero.inv=0;
+          if(i===5)hero.x=e.cast.end+140;
+          moveSpirit(e,e.cast.duration+.01);
+          if(hero.hp!==hp-1)return false;
+        }
+        practiceResult(true);
+      }
+      if(JSON.stringify(snapshot())!==initial)return false;
+      for(let i=0;i<7;i++){
+        resetRun(i%3);hero.origin=i;hero.longest=2;wave=4;nextWave();skipScene();
+        hurt(foes[0],10000,0);step(.01);skipScene();
+        if(sealCount()!==i+1)return false;
+      }
+      return mode==="ending"&&legacy.trials===7&&validSave(snapshot());
+    }""")
+    six.click('#panel .primary')
+    six.get_by_text("Идти дальше",exact=True).click()
+    assert six.evaluate("mode==='run'&&wave===1&&encounter()===0")
+    six.reload()
+    six.evaluate('sanctuary()')
+    six.get_by_text('Финал · Семь дорог').click()
+    six.keyboard.press("Escape")
+    six.get_by_text('Обычный режим · Сменить').click()
+    six.locator('.trophy').last.click()
+    six.get_by_text('Надеть · Зимний странник').click()
+    six.reload()
+    assert six.evaluate("""()=>{
+      start();
+      if(!veteran()||!hasRelic(6)||legacy.looks!==1||foes[0].max!==3)return false;
+      hero.hp=3;technique();hero.recharge=0;technique();
+      if(hero.hp!==4)return false;
+      hero.omen={wait:0,x:hero.x,y:hero.y,star:false};omenTick(.01);
+      if(!hero.shield||hero.hp!==5)return false;
+      hero.omen={wait:0,x:hero.x,y:hero.y,star:true,count:0};
+      for(let i=0;i<3;i++){hero.x=hero.omen.x;hero.y=hero.omen.y;omenTick(.01)}
+      if(hero.omen||hero.recharge!==0)return false;
+      hero.skills=Array.from(skillRegistry.keys()).slice(0,4);wave=5;reward();suspendRun();
+      if(!validSave(snapshot()))return false;
+      const bad=structuredClone(snapshot());bad.legacy.seven=0;
+      return !validSave(bad);
+    }""")
+    six.reload()
+    six.click('#continue')
+    assert six.evaluate("veteran()&&hasRelic(6)&&chapter===1")
     browser.close()
     assert not errors, errors
     print('Standalone desktop and touch checks passed')

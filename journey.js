@@ -97,7 +97,11 @@ function technique() {
   const h = hero;
   h.swing = 0.28;
   h.flourish = flourishDuration[h.kind];
-  h.recharge = h.charm === 1 ? 15 : 18;
+  h.recharge = (h.charm === 1 ? 15 : 18) * (hasRelic(4) ? 0.8 : 1);
+  if (hasRelic(6) && !h.bloom) {
+    h.hp = Math.min(h.max, h.hp + 1);
+    h.bloom = true;
+  }
   chime();
   announce(arts[h.kind][0]);
   if (h.star) {
@@ -292,6 +296,14 @@ function validSave(save) {
         !l.stamps.every((n) => count(n) && n < 128))) ||
     !count(l.unlockedThrough ?? 0) ||
     (l.unlockedThrough ?? 0) >= regions.length ||
+    !count(l.seven ?? 0) ||
+    (l.seven ?? 0) > 127 ||
+    !count(l.trials ?? 0) ||
+    (l.trials ?? 0) > 7 ||
+    !count(l.looks ?? 0) ||
+    (l.looks ?? 0) > 7 ||
+    (l.looks ?? 0) & ~(l.trials ?? 0) ||
+    !validGear(l, l.seven ?? 0) ||
     !count(l.jade) ||
     !Array.isArray(l.owned) ||
     !l.owned.every(heroId) ||
@@ -331,6 +343,7 @@ function validSave(save) {
   if (cp === null) return true;
   return (
     cp &&
+    validGear(cp, l.seven ?? 0) &&
     typeof cp.id === "string" &&
     count(cp.origin ?? 0) &&
     (cp.origin ?? 0) < regions.length &&

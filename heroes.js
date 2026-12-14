@@ -78,6 +78,11 @@ function cel(ctx, id, n, height, feet, x = 0, lift = 0) {
   if (!img.naturalWidth) return;
   const [sx, sy, w, h, pivot] = frames[n],
     scale = height / unit;
+  const tint = legacy.looks & (1 << id);
+  if (tint) {
+    ctx.save();
+    ctx.filter = trials[id][2];
+  }
   ctx.drawImage(
     img,
     sx,
@@ -89,6 +94,7 @@ function cel(ctx, id, n, height, feet, x = 0, lift = 0) {
     w * scale,
     h * scale,
   );
+  if (tint) ctx.restore();
 }
 const jumpArc = (t) => 4 * t * (1 - t);
 function cycle(t, frames) {

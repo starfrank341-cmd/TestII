@@ -1,21 +1,24 @@
 "use strict";
-// The first five chapters introduce one encounter each, then the cycle repeats.
+// The first seven chapters introduce one encounter each, then the cycle repeats.
 const encounters = [
   ["Владыка они", "Они", "Уйди с красной линии до рывка"],
   ["Ледяной тэнгу", "Тэнгу", "Встань между ледяными полосами"],
   ["Огненная кицунэ", "Кицунэ", "Бей яркую лису, избегай копий"],
   ["Страж затмения", "Затмение", "Пересеки кольцо рывком"],
   ["Небесный дракон", "Дракон", "Уйди со всех зелёных лучей"],
+  ["Хозяин прилива", "Прилив", "К удару встань между золотыми линиями"],
+  ["Хранительница весны", "Весна", "Уйди от ! · Бирюзовый » вернёт рывок"],
 ];
 function encounter() {
   return (chapter + (hero?.origin || 0)) % encounters.length;
 }
 function spiritCell() {
-  return [-1, 0, 1, -1, 2][encounter()];
+  return [-1, 0, 1, -1, 2, 3, 4][encounter()];
 }
 function spiritImage(ctx, cell, size) {
-  const sheet = $("#spirits"),
-    w = sheet.naturalWidth / 3;
+  const sheet = cell >= 3 ? $("#guardians") : $("#spirits"),
+    w = sheet.naturalWidth / (cell >= 3 ? 2 : 3);
+  if (cell >= 3) cell -= 3;
   if (w)
     ctx.drawImage(sheet, cell * w, 0, w, w, -size / 2, -size / 2, size, size);
 }
@@ -31,7 +34,8 @@ function castSpirit(e) {
     lines: [],
     spirits: [],
   };
-  if (kind === 1) {
+  if (kind >= 5) specialCast(cast);
+  else if (kind === 1) {
     for (const offset of second ? [-300, -150, 0, 150, 300] : [-174, 0, 174])
       cast.lines.push({ a: 0, offset, width: 36 });
   } else if (kind === 2) {
@@ -59,6 +63,7 @@ function moveSpirit(e, dt) {
     const before = p.life;
     p.life -= dt;
     if (before > 0 && p.life <= 0) {
+      if (p.kind >= 5) resolveSpecial(p);
       for (const { a, offset, width } of p.lines) {
         const across =
           (hero.y - p.y) * Math.cos(a) - (hero.x - p.x) * Math.sin(a);
@@ -96,6 +101,7 @@ function moveSpirit(e, dt) {
   if (dist(hero, e) < e.r + 12) damage(bossName());
 }
 function drawCast(p) {
+  if (p.kind >= 5) return paintSpecial(p);
   const ink = p.kind === 1 ? "#13549b" : "#005842",
     light = p.kind === 1 ? "#87ecff" : "#95ffb1";
   const progress = 1 - Math.max(0, p.life) / p.duration;
@@ -352,7 +358,7 @@ function dojo() {
   document.querySelectorAll(".duel canvas").forEach((el, i) => {
     const ctx = el.getContext("2d");
     ctx.translate(43, 43);
-    const cell = [-1, 0, 1, -1, 2][i];
+    const cell = [-1, 0, 1, -1, 2, 3, 4][i];
     if (cell >= 0) spiritImage(ctx, cell, 80);
     else if (atlas.naturalWidth) {
       if (i === 3) ctx.filter = "hue-rotate(260deg)";
