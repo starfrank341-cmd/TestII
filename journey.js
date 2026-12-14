@@ -104,14 +104,16 @@ function technique() {
     for (const e of foes) hurt(e, 12, 120, true);
   }
   if (h.kind === 0) {
-    effect("nova", h.x, h.y, 0.52, { r: 290 });
+    effect("moonCut", h.x, h.y, 0.59);
     shots = shots.filter((s) => s.hits || dist(h, s) > 290);
     for (const e of foes) if (dist(h, e) < 290 + e.r) hurt(e, 16, 420, true);
     shake = 7;
   } else if (h.kind === 1) {
+    effect("constellation", h.x, h.y, 0.85);
     h.rings = 3;
     h.ringIn = 0;
   } else {
+    effect("tempest", h.x, h.y, 0.54);
     h.thunder = 5;
     h.cd = 0;
     burst(h.x, h.y, "#a257ff", 24);
@@ -132,6 +134,7 @@ function tickArt(dt) {
         vy: 540 * Math.sin(a),
         hits,
         spirit: true,
+        star: true,
         power: 6,
       });
     }
@@ -166,8 +169,7 @@ function artHud() {
   } else {
     keyStrip(W - 251, "E", name, value, !wait);
   }
-  if (h.thunder > 0)
-    ring(h.x, h.y, 57, "#8227ed", 5, time * 5, (TAU * h.thunder) / 5);
+  if (h.thunder > 0) thunderAura(h);
 }
 function today() {
   const date = new Date();

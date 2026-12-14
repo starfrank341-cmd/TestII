@@ -8,18 +8,18 @@ root = Path(__file__).resolve().parent
 
 def inline(match):
     path = root / match[0]
-    mime = {'.webp':'image/webp','.woff2':'font/woff2','.svg':'image/svg+xml'}[path.suffix]
+    mime = {'.mp3':'audio/mpeg','.webp':'image/webp','.woff2':'font/woff2','.svg':'image/svg+xml'}[path.suffix]
     return f'data:{mime};base64,' + b64encode(path.read_bytes()).decode()
 
 html = (root / 'index.html').read_text()
 css = (root / 'style.css').read_text()
 js = (root / 'game.js').read_text()
-for script in ("spirits.js", "motion.js", "interface.js"):
+for script in ("spirits.js", "motion.js", "interface.js", "soundtrack.js", "magic.js"):
     html = html.replace(f'<script src="{script}"></script>', '<script>'+(root / script).read_text()+'</script>')
 html = html.replace('<link rel="stylesheet" href="style.css">', '<style>'+css+'</style>')
 html = html.replace('<script src="game.js"></script>', '<script>'+js+'</script>')
 html = html.replace('<script src="journey.js"></script>', '<script>'+(root / 'journey.js').read_text()+'</script>')
-html = re.sub(r'art/[\w-]+\.(?:webp|woff2|svg)',inline,html)
+html = re.sub(r'music/[^/\s\"]+\.mp3|art/[\w-]+\.(?:webp|woff2|svg)',inline,html)
 html += '\n<!-- Montserrat license\n' + (root / 'art/OFL.txt').read_text() + '\n-->'
 (root / 'dist').mkdir(exist_ok=True)
 (root / 'dist/ronin.html').write_text(html)

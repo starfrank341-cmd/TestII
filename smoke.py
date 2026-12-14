@@ -25,11 +25,16 @@ with sync_playwright() as app:
     browser = app.chromium.launch(executable_path=which('chromium'))
     p = boot(browser, 1280, 720)
     p.click('#how')
+    p.wait_for_function("playingTrack?.key==='dawn' && playingTrack.node.loop", timeout=5000)
     p.get_by_text('Враги',exact=True).click()
     assert p.locator('.guide canvas').count()==3
     p.wait_for_timeout(120)
     p.get_by_text('Назад').click()
     p.click('#panel .primary')
+    p.wait_for_function("playingTrack?.key==='maple' && playingTrack.node.loop", timeout=5000)
+    p.click('#music')
+    assert p.evaluate("!musicOn && sound && !playingTrack && localStorage.roninMusic==='off'")
+    p.click('#music')
     p.keyboard.down('d')
     p.wait_for_function('hero.x > W/2+15')
     p.keyboard.up('d')
@@ -77,7 +82,8 @@ with sync_playwright() as app:
         for(const seal of [...seals]){
             hero.x=seal.x;hero.y=seal.y;events(.01);
         }
-        if(!fox||!shots.some(s=>s.gold))return false;
+        if(!fox||!shots.some(s=>s.gold)||!$('#kitsune').naturalWidth)return false;
+        draw();
         nextWave();
         return !fox&&seals.length===3;
     }""")
@@ -192,10 +198,16 @@ with sync_playwright() as app:
     }""")
     assert p.evaluate("""() => {
         resetRun(0);nextWave();shots=[{x:hero.x,y:hero.y}];hero.charm=1;technique();
+        if(!fx.some(f=>f.kind==='moonCut'))return false;
+        draw();
         if(shots.length||hero.recharge!==15)return false;
         resetRun(1);nextWave();technique();tickArt(.01);
+        if(!fx.some(f=>f.kind==='constellation'))return false;
+        draw();
         if(shots.length!==12||new Set(shots.map(s=>s.hits)).size!==1)return false;
         resetRun(2);nextWave();dash(0);technique();
+        if(!fx.some(f=>f.kind==='tempest'))return false;
+        draw();
         if(hero.cd||hero.thunder!==5)return false;
         hero.dash=0;dash(0);
         if(hero.cd!==.65)return false;
@@ -206,6 +218,7 @@ with sync_playwright() as app:
     }""")
     p.click('#daily')
     p.click('#panel .primary')
+    p.wait_for_function("playingTrack?.key==='moon' && playingTrack.node.loop", timeout=5000)
     assert p.evaluate("""() => {
         const before=legacy.jade,runs=stats.runs;
         if(hero.charm!==-1||duration()!==75)return false;
@@ -234,6 +247,7 @@ with sync_playwright() as app:
     p.click('#dojo')
     assert p.locator('.duel').count()==5
     p.locator('.duel').last.click()
+    p.wait_for_function("playingTrack?.key==='gate' && playingTrack.node.loop", timeout=5000)
     assert p.evaluate("""() => {
         const before=JSON.stringify(snapshot()),n=history4.length;
         if(!hero.practice||totalWave()!==25)return false;

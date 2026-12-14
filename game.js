@@ -78,7 +78,7 @@ try {
   sound = localStorage.roninSound !== "off";
 } catch {}
 function audio() {
-  if (!sound || !window.AudioContext) return;
+  if ((!sound && !musicOn) || !window.AudioContext) return;
   if (!ac) ac = new AudioContext();
   if (ac.state === "suspended") ac.resume();
 }
@@ -155,6 +155,7 @@ function change(next) {
   $("main").inert = $("nav").inert = !$("#overlay").hidden;
   if ($("#overlay").hidden) $("#panel").replaceChildren();
   document.activeElement?.blur();
+  syncMusic();
 }
 function dialog(next, title, html, buttons, back) {
   change(next);
@@ -1502,20 +1503,21 @@ function events(dt) {
         ink,
       );
     else {
-      fox = { x: hero.x, y: hero.y, wait: 0 };
+      fox = { x: hero.x, y: hero.y, wait: 0, face: 1, born: time };
       score += 300;
       chime();
       announce("Кицунэ с тобой до конца волны! +300");
     }
   }
   if (fox) {
-    fox.x = hero.x + Math.cos(time * 3) * 68;
-    fox.y = hero.y + Math.sin(time * 3) * 68;
+    fox.x = clamp(hero.x + Math.cos(time * 3) * 68, 32, W - 32);
+    fox.y = clamp(hero.y + Math.sin(time * 3) * 68, 40, H - 31);
     if ((fox.wait -= dt) <= 0 && foes.length) {
       const target = foes.reduce((a, b) =>
         dist(fox, a) < dist(fox, b) ? a : b,
       );
       const angle = aim(fox, target);
+      fox.face = Math.cos(angle) >= 0 ? 1 : -1;
       shots.push({
         x: fox.x,
         y: fox.y,
@@ -1572,20 +1574,6 @@ function paintEvents() {
       ring(e.x, e.y, 185, red, 5);
       ring(e.x, e.y, (185 * e.fuse) / 1.15, red, 4);
     }
-  if (fox) {
-    c.save();
-    c.translate(fox.x, fox.y);
-    oval(c, "#ffab20aa", 0, 0, 23);
-    poly(
-      c,
-      "#9f3f0b",
-      [-19, -23, -5, -12, 5, -12, 19, -23, 15, 6, 0, 18, -15, 6],
-    );
-    poly(c, white, [-16, -17, -5, -7, 5, -7, 16, -17, 12, 5, 0, 15, -12, 5]);
-    for (const s of [-1, 1]) line(c, ink, 3, s * 10, -1, s * 3, 3);
-    oval(c, red, 0, 9, 2.5);
-    c.restore();
-  }
 }
 function specialArt(c, e) {
   const ring = (...args) => drawRing(c, ...args);
@@ -2463,7 +2451,13 @@ function paintFx(f) {
   const t = 1 - f.life / f.total;
   c.save();
   c.translate(f.x, f.y);
-  if (f.kind === "step") {
+  if (
+    f.kind === "moonCut" ||
+    f.kind === "constellation" ||
+    f.kind === "tempest"
+  )
+    flashMagic(f, t);
+  else if (f.kind === "step") {
     c.globalAlpha = 0.52 * (1 - t);
     oval(c, "#6e3522", -f.dir * t * f.r, 0, f.r * (1 + t), 1.7);
     for (let i = 0; i < 3; i++)
@@ -2770,6 +2764,7 @@ function draw() {
       panelBox(x - 47, y - 13, 94, 26, "#201914ef");
       text(guideText[e.type][0], x, y, 16, white);
     }
+  if (fox) paintKitsune();
   drawHunt();
   paintGate();
   if (tailwind()) {
@@ -2778,20 +2773,7 @@ function draw() {
   }
   warrior(hero);
   for (const s of shots) {
-    if (s.spirit) {
-      oval(c, "#073e4e", s.x, s.y, 12);
-      oval(c, "#40efef", s.x, s.y, 9);
-      oval(c, white, s.x, s.y, 5);
-    } else if (s.hits)
-      line(
-        c,
-        s.gold ? "#da7904" : ink,
-        10,
-        s.x,
-        s.y,
-        s.x - s.vx * 0.065,
-        s.y - s.vy * 0.065,
-      );
+    if (s.hits) projectile(s);
     else {
       oval(c, "#9b286444", s.x, s.y, 15);
       oval(c, "#340923", s.x, s.y, 13);
