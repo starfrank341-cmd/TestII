@@ -1061,6 +1061,23 @@ nav button:hover,
   #panel .mission {padding:3px;font-size:13px}
   #panel[data-mode="road"] p {font-size:12px}
 }
+#strikeButton {
+  position: fixed;
+  z-index: 1;
+  width: 68px;
+  height: 68px;
+  touch-action: none;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid #f3cb81;
+  color: #fff1d2;
+  background: radial-gradient(ellipse at 38% 30%, var(--fill,#ae251e), #28151c);
+  box-shadow: 0 0 0 2px #241412, inset 0 0 0 3px #241514, inset 0 0 0 4px #dca35a70;
+  font-size: 13px;
+  font-weight: 800;
+  text-shadow: 0 1px 3px #210c0c;
+  transform: none;
+}
 </style>
 </head>
 <body>
@@ -1097,14 +1114,14 @@ nav button:hover,
 <button id="shop"><svg viewBox="0 0 24 24"><path d="M12 2L22 12L12 22L2 12ZM12 8L16 12L12 16L8 12Z"/></svg>Талисманы</button><button id="how"><svg><use href="#book"/></svg>Как играть</button>
 <button id="scores"><svg><use href="#cup"/></svg>Альбом · Рекорды</button>
 <button id="dojo"><svg viewBox="0 0 24 24"><path d="M2 4Q12 7 22 4M4 10H20M8 6L6 21M16 6L18 21M12 6V10"/></svg>Тренировка</button><button id="profile"><svg viewBox="0 0 24 24"><path d="M3 8H20L16 4M21 16H4L8 20"/></svg>Перенос прогресса</button></div></main>
-<footer>Версия 7.1</footer>
+<footer>Версия 8.0</footer>
 <nav>
 <button id="music" aria-label="Музыка" title="Музыка"><svg viewBox="0 0 24 24"><path d="M9 17V6L20 3V15M9 10L20 7"/><g fill="currentColor"><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/></g><path class="off" d="M3 3L22 22" stroke-width="3"/></svg></button>
 <button id="audio" aria-label="Звуки боя" title="Звуки боя"><svg><use href="#sound"/></svg></button>
 <button id="expand" aria-label="Полный экран" title="Полный экран"><svg><use href="#full"/></svg></button>
 <button id="stop" aria-label="Пауза" hidden><svg><use href="#pause"/></svg></button>
 </nav>
-<button hidden id="technique" aria-label="Особый приём"></button><button id="boost" aria-label="Рывок" hidden><svg><use href="#dash"/></svg><span></span></button>
+<button hidden id="strikeButton" aria-label="Удар">Удар</button><button hidden id="technique" aria-label="Особый приём"></button><button id="boost" aria-label="Рывок" hidden><svg><use href="#dash"/></svg><span></span></button>
 <div id="arrange" hidden>Перетащи кнопку рывка<div><button id="defaultPos">Сбросить</button><button id="done">Готово</button></div></div>
 <div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true"></section></div>
 <script>"use strict";
@@ -1595,7 +1612,7 @@ function portraitBadge(id, x, y, r) {
   c.beginPath();
   c.arc(0, 0, r - 2, 0, TAU);
   c.clip();
-  c.translate(-r * 0.10, -r * 1.09);
+  c.translate(-r * 0.1, -r * 1.09);
   paintPortrait(c, id, r * 2.9, 0);
   c.restore();
 }
@@ -1657,12 +1674,12 @@ function keyStrip(x, key, title, value, ready) {
   const w = 236,
     y = H - 72;
   strip(x, y, w, 56);
-  const k = key === "E" ? 35 : 79;
+  const k = key.length === 1 ? 35 : 79;
   const left = x + 16;
   c.save();
   c.translate(left, y + 10);
   poly(c, ready ? "#a02816" : "#574646", [0, 0, k, 0, k - 2, 34, 0, 36]);
-  text(key, k / 2, 18, key === "E" ? 20 : 13, rice);
+  text(key, k / 2, 18, key.length === 1 ? 20 : 13, rice);
   c.restore();
   text(title, left + k + 10, y + 17, 16, rice, "left");
   text(value, left + k + 10, y + 36, 15, ready ? "#98e5bd" : gold, "left");
@@ -3851,6 +3868,323 @@ function paintOutfits() {
   });
 }
 </script><script>"use strict";
+// Combat clock uses simulation time. The three roles are sweep, ranged and chain.
+function closestStrikeTarget(from, list) {
+  return list.reduce(
+    (best, e) => (!best || dist(from, e) < dist(from, best) ? e : best),
+    null,
+  );
+}
+function strikeDirection(h, list) {
+  const target = closestStrikeTarget(h, list);
+  return target ? aim(h, target) : h.face < 0 ? Math.PI : 0;
+}
+function manualCombat(h, angle, charged, combo, enemies) {
+  const kind = h.kind,
+    bonus = Math.min(3, Math.max(0, h.power - (kind === 1 ? 1 : 2)));
+  const power =
+    (charged ? [9, 7, 10] : [4, 3, 4])[kind] + bonus + (combo ? 2 : 0);
+  const reach = strikeReach(kind, charged);
+  const live = enemies.filter((e) => e.hp > 0);
+  const a = angle ?? strikeDirection(h, live);
+  const ux = Math.cos(a),
+    uy = Math.sin(a);
+  const targets = live.filter((e) => {
+    const dx = e.x - h.x,
+      dy = e.y - h.y,
+      d = Math.hypot(dx, dy);
+    const along = dx * ux + dy * uy,
+      side = Math.abs(dy * ux - dx * uy);
+    if (d > reach + e.r) return false;
+    if (d <= e.r) return true;
+    if (kind === 1 || (charged && kind === 0))
+      return along >= 0 && side <= e.r + (kind === 1 ? 18 : 32);
+    return along >= d * Math.cos(kind === 0 ? 1.18 : 0.82);
+  });
+  if (kind === 2 && !targets.length) return false;
+  h.face = ux >= 0 ? 1 : -1;
+  h.swing = 0.26;
+  if (kind === 1 && !charged) {
+    const hits = new Set();
+    for (const delta of [-0.35, 0, 0.35])
+      shots.push({
+        x: h.x,
+        y: h.y,
+        vx: 740 * Math.cos(a + delta),
+        vy: 740 * Math.sin(a + delta),
+        spirit: true,
+        hits,
+        power,
+        manualRange: reach,
+      });
+  } else if (kind === 2) {
+    let origin = h,
+      pool = targets;
+    const visited = new Set();
+    for (let n = 0; n < (charged ? 1 : 3) && pool.length; n++) {
+      const target = closestStrikeTarget(origin, pool);
+      effect("bolt", origin.x, origin.y, 0.24, {
+        dx: target.x - origin.x,
+        dy: target.y - origin.y,
+      });
+      if (charged) {
+        effect("starlight", target.x, target.y, 0.3, {});
+        effect("bolt", target.x, Math.max(0, target.y - 235), 0.28, {
+          dx: 0,
+          dy: Math.min(target.y, 235),
+        });
+      }
+      hurt(target, power, 90, charged);
+      visited.add(target);
+      origin = target;
+      pool = live.filter(
+        (e) =>
+          e.hp > 0 &&
+          !visited.has(e) &&
+          Math.hypot(e.x - origin.x, e.y - origin.y) <= 165 + e.r,
+      );
+    }
+  } else {
+    effect("manualStrike", h.x, h.y, 0.23, {
+      a,
+      reach,
+      kindIndex: kind,
+      charged,
+    });
+    for (const e of targets) hurt(e, power, charged ? 260 : 120, charged);
+  }
+  return true;
+}
+
+const strikeNames = [
+  ["Рассечение", "Алый прорыв"],
+  ["Веер сфер", "Лунный луч"],
+  ["Цепная молния", "Удар грома"],
+];
+const strikeReach = (kind, charged) =>
+  (charged ? [270, 620, 415] : [162, 480, 250])[kind];
+const strikeButton = document.getElementById("strikeButton");
+const chargeTime = 0.55;
+let strikePress = null;
+function cancelStrike() {
+  strikePress = null;
+}
+function beginStrike(source, point) {
+  if (mode !== "run" || hero.hp <= 0 || hero.strikeCD > 0 || strikePress)
+    return false;
+  strikePress = { source, start: point, angle: null, age: 0 };
+  return true;
+}
+function strikeAngle() {
+  if (strikePress.pointer) {
+    const p = strikePress.pointer;
+    return Math.atan2(p.y / S - hero.y, p.x / S - hero.x);
+  }
+  if (strikePress.source === "key" && strikePress.age > 0.12) {
+    const [dx, dy] = movement();
+    if (dx || dy) return Math.atan2(dy, dx);
+  }
+  return strikePress.angle;
+}
+function releaseStrike(source) {
+  if (!strikePress || strikePress.source !== source) return;
+  const charged = strikePress.age >= chargeTime,
+    angle = strikeAngle();
+  cancelStrike();
+  if (mode !== "run" || hero.hp <= 0 || hero.strikeCD > 0) return;
+  const boost = hero.strikeCombo > 0;
+  if (!manualCombat(hero, angle, charged, boost, foes)) {
+    label(hero.x, hero.y - 70, "Нет цели");
+    return;
+  }
+  hero.strikeCD =
+    (charged ? 2.45 : 1.45) *
+    (hero.skills.includes("Попутный ветер") ? 0.85 : 1);
+  if (boost) label(hero.x, hero.y - 74, "Рывок · +2");
+  hero.strikeCombo = 0;
+  tone(560, charged ? 80 : 210, 0.18, 0.05);
+}
+function tickStrike(dt) {
+  hero.strikeCD = Math.max(0, hero.strikeCD - dt);
+  hero.strikeCombo = Math.max(0, hero.strikeCombo - dt);
+  if (strikePress) {
+    const was = strikePress.age;
+    strikePress.age += dt;
+    if (was < chargeTime && strikePress.age >= chargeTime)
+      tone(680, 1020, 0.12, 0.04);
+  }
+}
+function placeStrike(x, y) {
+  strikeButton.style.left =
+    clamp(x + (x > viewWidth / 2 ? -92 : 92) - 34, 4, viewWidth - 72) + "px";
+  strikeButton.style.top = clamp(y - 34, 4, viewHeight - 72) + "px";
+}
+strikeButton.onpointerdown = (e) => {
+  e.preventDefault();
+  if (beginStrike(e.pointerId, gamePoint(e)))
+    strikeButton.setPointerCapture(e.pointerId);
+};
+strikeButton.onpointermove = (e) => {
+  if (strikePress?.source !== e.pointerId) return;
+  const p = gamePoint(e),
+    x = p.x - strikePress.start.x,
+    y = p.y - strikePress.start.y;
+  strikePress.angle = Math.hypot(x, y) > 12 ? Math.atan2(y, x) : null;
+};
+strikeButton.onpointerup = (e) => {
+  e.preventDefault();
+  releaseStrike(e.pointerId);
+};
+strikeButton.onlostpointercapture = strikeButton.onpointercancel = (e) => {
+  if (strikePress?.source === e.pointerId) cancelStrike();
+};
+strikeButton.oncontextmenu = (e) => e.preventDefault();
+addEventListener("keyup", (e) => {
+  if (e.code === "KeyF") releaseStrike("key");
+});
+addEventListener("pointermove", (e) => {
+  if (
+    e.pointerType === "mouse" &&
+    ["key", "mouse"].includes(strikePress?.source)
+  )
+    strikePress.pointer = gamePoint(e);
+});
+addEventListener("pointerup", (e) => {
+  if (e.button === 2) releaseStrike("mouse");
+});
+addEventListener("pointercancel", (e) => {
+  if (e.pointerType === "mouse" && strikePress?.source === "mouse")
+    cancelStrike();
+});
+addEventListener("blur", cancelStrike);
+function strikeHud() {
+  const charged = strikePress?.age >= chargeTime;
+  const ready = hero.strikeCD <= 0;
+  const timeLeft = (Math.ceil(hero.strikeCD * 10) / 10).toFixed(1);
+  const name = strikeNames[hero.kind][charged ? 1 : 0];
+  const state = !ready
+    ? timeLeft + " с"
+    : charged
+      ? "Отпусти"
+      : strikePress
+        ? "Заряд"
+        : hero.strikeCombo > 0
+          ? "Удар +2"
+          : "Удар";
+  if (touch) {
+    if (strikeButton.textContent !== state) strikeButton.textContent = state;
+    strikeButton.style.setProperty(
+      "--fill",
+      !ready
+        ? "#423331"
+        : charged
+          ? "#007d68"
+          : hero.strikeCombo > 0
+            ? "#ba651f"
+            : "#ae251e",
+    );
+    strikeButton.ariaLabel = name + " · " + state;
+  } else
+    keyStrip(
+      W / 2 - 118,
+      "F",
+      name,
+      state === "Удар" ? "Держи для заряда" : state,
+      ready,
+    );
+  if (!strikePress) return;
+  c.save();
+  c.translate(hero.x, hero.y);
+  ring(0, 0, 54, "#33221f", 9);
+  ring(
+    0,
+    0,
+    54,
+    charged ? "#73ffde" : "#ffc940",
+    6,
+    -Math.PI / 2,
+    TAU * Math.min(1, strikePress.age / chargeTime),
+  );
+  const a =
+    strikeAngle() ??
+    strikeDirection(
+      hero,
+      foes.filter((e) => e.hp > 0),
+    );
+  {
+    c.rotate(a);
+    const length = strikeReach(hero.kind, charged);
+    line(c, "#2b1721aa", 6, 56, 0, length, 0);
+    line(c, charged ? "#73ffde" : "#ffe066", 2, 56, 0, length, 0);
+    poly(c, "#ffe066", [length, 0, length - 16, -8, length - 16, 8]);
+  }
+  c.restore();
+}
+function strikeFlash(f, t) {
+  c.rotate(f.a);
+  c.globalAlpha = 1 - t;
+  const hue = f.kindIndex === 1 ? "#1398b3" : "#c72f1e";
+  if (f.charged) {
+    const width = f.kindIndex === 1 ? 18 : 32;
+    const pulse = quietMotion.matches ? 1 : 1 - 0.6 * t;
+    const glow = c.createLinearGradient(0, -width * 1.6, 0, width * 1.6);
+    [hue + "00", hue + "bd", "#fff9ce", hue + "bd", hue + "00"].forEach(
+      (col, i) => glow.addColorStop(i / 4, col),
+    );
+    c.fillStyle = glow;
+    c.fillRect(12, -width * 1.6, f.reach - 12, width * 3.2);
+    for (const sign of [-1, 1]) {
+      c.save();
+      c.scale(1, sign);
+      const edge = width * pulse;
+      poly(c, hue, [
+        14,
+        0,
+        45,
+        edge,
+        f.reach * 0.8,
+        edge * 0.65,
+        f.reach,
+        0,
+        f.reach * 0.65,
+        edge * 0.26,
+        60,
+        edge * 0.54,
+      ]);
+      line(
+        c,
+        "#ffecad",
+        2,
+        22,
+        0,
+        55,
+        edge + 3,
+        f.reach - 30,
+        edge * 0.5,
+        f.reach,
+        0,
+      );
+      for (let i = 0; i < 6; i++) {
+        const along = (i + (quietMotion.matches ? 0.4 : t)) / 6;
+        diamond(
+          24 + (f.reach - 30) * along,
+          edge * (1.15 + 0.3 * Math.sin(i * 5)),
+          3 + (i % 3),
+          "#fff5b4",
+        );
+      }
+      c.restore();
+    }
+    line(c, "#fff9e0", 9 * pulse, 16, 0, f.reach, 0);
+    ring(24, 0, 19 * pulse, "#fff5b4", 3);
+  } else {
+    const r = f.reach * (0.8 + 0.2 * t);
+    ring(0, 0, r, hue, 22, -1.18, 2.36);
+    ring(0, 0, r, "#fff6bc", 6, -1.18, 2.36);
+    ring(0, 0, r - 21, "#ffbf57", 3, -0.88, 1.76);
+  }
+}
+</script><script>"use strict";
 // Keep the game in landscape even when the browser locks the display upright.
 let rotated, viewWidth, viewHeight;
 function measureView() {
@@ -3984,6 +4318,7 @@ $("#expand").onclick = async () => {
   }
 };
 function change(next) {
+  cancelStrike();
   mode = next;
   keys.clear();
   stick = null;
@@ -4009,7 +4344,10 @@ function change(next) {
   $("main").hidden = $("footer").hidden = !home;
   $("#overlay").hidden = mode === "menu" || mode === "run" || mode === "scene";
   $("#stop").hidden = mode !== "run";
-  $("#technique").hidden = $("#boost").hidden = mode !== "run" || !touch;
+  strikeButton.hidden =
+    $("#technique").hidden =
+    $("#boost").hidden =
+      mode !== "run" || !touch;
   $("main").inert = $("nav").inert = !$("#overlay").hidden;
   if ($("#overlay").hidden) $("#panel").replaceChildren();
   document.activeElement?.blur();
@@ -4053,6 +4391,7 @@ $("#how").onclick = () =>
     "Как играть",
     `
 <div class="rules"><p>Каждую пятую волну выходит босс. Победи его и реши, идти ли дальше со всеми усилениями. Ронин сам бьёт врагов рядом.</p>
+<p><b>Удар</b> — F, правая кнопка мыши или кнопка «Удар». Нажми для быстрой атаки. Удерживай 0,55 с и отпусти для пробития щита. На телефоне тяни от кнопки для прицеливания. Сразу после рывка удар наносит на 2 урона больше.</p>
 <p><b>Движение</b> — WASD, стрелки или веди пальцем по экрану.</p>
 <p><b>Рывок</b> — пробел по ходу движения, щелчок мышью к цели или кнопка » на экране. Зелёная метка под героем означает готовность. Повторяй рывки через троих каждые 2,5 секунды для серии и дополнительных очков. Пройди сквозь трёх врагов, чтобы сразу повторить рывок и вернуть 1 жизнь (исцеление раз за волну).</p>
 <p><b>Алые искры</b> — собери 10 для взрыва вокруг героя. Враги, побеждённые взрывом искр, не оставляют искр. После каждой волны выбери усиление и восстанови 1 жизнь. Перед боссом вернутся все жизни. Выйди из цветных кругов до удара стихии.</p>
@@ -4123,6 +4462,11 @@ function pause() {
         score +
         " очков</p><p>" +
         "<b>" +
+        "Удар · " +
+        strikeNames[hero.kind][0] +
+        " / " +
+        strikeNames[hero.kind][1] +
+        "</b><br>Удерживай 0,55 с для заряда. После рывка +2 урона.<br><b>" +
         arts[hero.kind][0] +
         "</b> · " +
         arts[hero.kind][1] +
@@ -4176,9 +4520,19 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) pause();
 });
 const upgrades = [
-  ["風", "Попутный ветер", "Удары на 30% чаще", () => (hero.rate *= 0.77)],
+  [
+    "風",
+    "Попутный ветер",
+    "Автоатаки на 30% чаще. Перезарядка ручного удара −15%",
+    () => (hero.rate *= 0.77),
+  ],
   ["月", "Лунный серп", "Радиус удара +35%", () => (hero.range *= 1.35)],
-  ["火", "Дух огня", "Урон каждого удара +1", () => hero.power++],
+  [
+    "火",
+    "Дух огня",
+    "Автоатака и ручной удар +1. Для ручного удара предел +3",
+    () => hero.power++,
+  ],
   [
     "雷",
     "Раскат грома",
@@ -4945,6 +5299,8 @@ function nextWave() {
     cd: 0,
     inv: 1,
     attack: 0,
+    strikeCD: 0,
+    strikeCombo: 0,
     walk: 0,
     swing: 0,
     flourish: 0,
@@ -5031,6 +5387,7 @@ function dash(a) {
     cd: cooldown,
     dashDuration: cooldown,
     dash: 0.165,
+    strikeCombo: 0.865,
     inv: Math.max(h.inv, 0.48),
     hits: new Set(),
   });
@@ -5075,6 +5432,10 @@ addEventListener("keydown", (e) => {
   if (mode === "run") {
     keys.add(e.code);
     if (e.code === "KeyE") technique();
+    if (e.code === "KeyF") {
+      e.preventDefault();
+      beginStrike("key");
+    }
     if (e.code === "Space") {
       e.preventDefault();
       dash();
@@ -5091,12 +5452,18 @@ field.onpointerdown = (e) => {
   if (mode !== "run") return;
   const { x, y } = gamePoint(e);
   if (e.pointerType === "mouse") {
+    if (e.button === 2) {
+      e.preventDefault();
+      if (beginStrike("mouse")) strikePress.pointer = { x, y };
+      return;
+    }
+    if (e.button !== 0) return;
     dash(Math.atan2(y / S - hero.y, x / S - hero.x));
     return;
   }
   if (stick) return;
   touch = true;
-  $("#technique").hidden = $("#boost").hidden = false;
+  strikeButton.hidden = $("#technique").hidden = $("#boost").hidden = false;
   field.setPointerCapture(e.pointerId);
   stick = { id: e.pointerId, x, y, dx: 0, dy: 0 };
 };
@@ -5125,6 +5492,10 @@ function positionButton() {
   boost.style.left = clamp(x, 48, viewWidth - 48) - 42 + "px";
   boost.style.top =
     clamp(y, Math.min(126, viewHeight * 0.45), viewHeight - 49) - 42 + "px";
+  placeStrike(
+    parseFloat(boost.style.left) + 42,
+    parseFloat(boost.style.top) + 42,
+  );
   if (typeof placeArt === "function") placeArt();
 }
 positionButton();
@@ -6021,6 +6392,7 @@ function step(dt) {
     return;
   }
   time += dt;
+  tickStrike(dt);
   tickArt(dt);
   dailyTick();
   const before = Math.ceil(remaining);
@@ -6238,7 +6610,12 @@ function step(dt) {
     updateStrikes(dt);
   const slow = dt * (h.slow > 0 ? 0.46 : 1);
   for (const s of shots) {
-    const t = s.hits ? dt : slow;
+    let t = s.hits ? dt : slow;
+    if (s.manualRange !== undefined) {
+      t = Math.min(t, s.manualRange / 740);
+      s.manualRange -= 740 * t;
+      if (s.manualRange <= 0.0001) s.dead = true;
+    }
     s.x += s.vx * t;
     s.y += s.vy * t;
     if (s.hits) {
@@ -6564,7 +6941,8 @@ function paintFx(f) {
   const t = 1 - f.life / f.total;
   c.save();
   c.translate(f.x, f.y);
-  if (
+  if (f.kind === "manualStrike") strikeFlash(f, t);
+  else if (
     f.kind === "moonCut" ||
     f.kind === "constellation" ||
     f.kind === "tempest"
@@ -6808,6 +7186,22 @@ function hud() {
     }
     c.globalAlpha = 1;
   }
+  if (
+    campaign() &&
+    !chapter &&
+    wave === 1 &&
+    time > 10 &&
+    time < 16 &&
+    !hero.strikeHint &&
+    noticeTime <= 0
+  ) {
+    hero.strikeHint = true;
+    announce(
+      touch
+        ? "Удар · удерживай для заряда и тяни для прицела"
+        : "F или ПКМ · удерживай и отпусти для мощной атаки",
+    );
+  }
   if (noticeTime > 0 || seals.length) {
     const msg =
       noticeTime > 0
@@ -6817,7 +7211,7 @@ function hud() {
           "/" +
           (hero.charm === 3 ? 2 : 3) +
           " · Призови кицунэ";
-    const y = touch ? H - 41 : small ? H - 137 : H - 44;
+    const y = touch ? H - 41 : H - 106;
     const w =
       noticeTime > 0 ? Math.min(W - 180, Math.max(420, msg.length * 10)) : 270;
     strip(W / 2 - w / 2 - 14, y - 20, w + 28, 43);
@@ -6839,7 +7233,7 @@ function hud() {
           ? "Веди пальцем для движения  ·  » Рывок"
           : "WASD — движение   ·   Клик — рывок";
     const w = touch ? 390 : 385;
-    const y = H - (touch || small ? 177 : 85);
+    const y = H - (touch ? 177 : 158);
     strip(W / 2 - w / 2 - 12, y - 21, w + 24, 43, "#faecd4f1");
     text(msg, W / 2, y, 16);
   }
@@ -6953,7 +7347,10 @@ function draw() {
   for (const f of fx) if (f.kind !== "trail" && f.kind !== "step") paintFx(f);
   c.restore();
   hud();
-  if (mode === "run") artHud();
+  if (mode === "run") {
+    artHud();
+    strikeHud();
+  }
 }
 const leaves = Array.from({ length: 25 }, () => [
   Math.random(),
@@ -7234,6 +7631,10 @@ function projectile(s) {
     oval(c, "#39e0e6", 0, 0, 9);
     c.rotate(time * 3);
     diamond(0, 0, 9, "#f1ffff");
+    if (s.manualRange !== undefined) {
+      ring(0, 0, 13, "#fff1a0", 2);
+      diamond(0, 0, 5, "#ffd954");
+    }
     if (s.star) ring(0, 0, 14, "#d4ffff", 1.6);
   } else {
     for (const side of [-1, 1]) {

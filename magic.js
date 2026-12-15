@@ -86,6 +86,10 @@ function projectile(s) {
     oval(c, "#39e0e6", 0, 0, 9);
     c.rotate(time * 3);
     diamond(0, 0, 9, "#f1ffff");
+    if (s.manualRange !== undefined) {
+      ring(0, 0, 13, "#fff1a0", 2);
+      diamond(0, 0, 5, "#ffd954");
+    }
     if (s.star) ring(0, 0, 14, "#d4ffff", 1.6);
   } else {
     for (const side of [-1, 1]) {

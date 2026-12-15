@@ -58,7 +58,7 @@ function portraitBadge(id, x, y, r) {
   c.beginPath();
   c.arc(0, 0, r - 2, 0, TAU);
   c.clip();
-  c.translate(-r * 0.10, -r * 1.09);
+  c.translate(-r * 0.1, -r * 1.09);
   paintPortrait(c, id, r * 2.9, 0);
   c.restore();
 }
@@ -120,12 +120,12 @@ function keyStrip(x, key, title, value, ready) {
   const w = 236,
     y = H - 72;
   strip(x, y, w, 56);
-  const k = key === "E" ? 35 : 79;
+  const k = key.length === 1 ? 35 : 79;
   const left = x + 16;
   c.save();
   c.translate(left, y + 10);
   poly(c, ready ? "#a02816" : "#574646", [0, 0, k, 0, k - 2, 34, 0, 36]);
-  text(key, k / 2, 18, key === "E" ? 20 : 13, rice);
+  text(key, k / 2, 18, key.length === 1 ? 20 : 13, rice);
   c.restore();
   text(title, left + k + 10, y + 17, 16, rice, "left");
   text(value, left + k + 10, y + 36, 15, ready ? "#98e5bd" : gold, "left");

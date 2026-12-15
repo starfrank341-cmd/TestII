@@ -132,6 +132,7 @@ $("#expand").onclick = async () => {
   }
 };
 function change(next) {
+  cancelStrike();
   mode = next;
   keys.clear();
   stick = null;
@@ -157,7 +158,10 @@ function change(next) {
   $("main").hidden = $("footer").hidden = !home;
   $("#overlay").hidden = mode === "menu" || mode === "run" || mode === "scene";
   $("#stop").hidden = mode !== "run";
-  $("#technique").hidden = $("#boost").hidden = mode !== "run" || !touch;
+  strikeButton.hidden =
+    $("#technique").hidden =
+    $("#boost").hidden =
+      mode !== "run" || !touch;
   $("main").inert = $("nav").inert = !$("#overlay").hidden;
   if ($("#overlay").hidden) $("#panel").replaceChildren();
   document.activeElement?.blur();
@@ -201,6 +205,7 @@ $("#how").onclick = () =>
     "Как играть",
     `
 <div class="rules"><p>Каждую пятую волну выходит босс. Победи его и реши, идти ли дальше со всеми усилениями. Ронин сам бьёт врагов рядом.</p>
+<p><b>Удар</b> — F, правая кнопка мыши или кнопка «Удар». Нажми для быстрой атаки. Удерживай 0,55 с и отпусти для пробития щита. На телефоне тяни от кнопки для прицеливания. Сразу после рывка удар наносит на 2 урона больше.</p>
 <p><b>Движение</b> — WASD, стрелки или веди пальцем по экрану.</p>
 <p><b>Рывок</b> — пробел по ходу движения, щелчок мышью к цели или кнопка » на экране. Зелёная метка под героем означает готовность. Повторяй рывки через троих каждые 2,5 секунды для серии и дополнительных очков. Пройди сквозь трёх врагов, чтобы сразу повторить рывок и вернуть 1 жизнь (исцеление раз за волну).</p>
 <p><b>Алые искры</b> — собери 10 для взрыва вокруг героя. Враги, побеждённые взрывом искр, не оставляют искр. После каждой волны выбери усиление и восстанови 1 жизнь. Перед боссом вернутся все жизни. Выйди из цветных кругов до удара стихии.</p>
@@ -271,6 +276,11 @@ function pause() {
         score +
         " очков</p><p>" +
         "<b>" +
+        "Удар · " +
+        strikeNames[hero.kind][0] +
+        " / " +
+        strikeNames[hero.kind][1] +
+        "</b><br>Удерживай 0,55 с для заряда. После рывка +2 урона.<br><b>" +
         arts[hero.kind][0] +
         "</b> · " +
         arts[hero.kind][1] +
@@ -324,9 +334,19 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) pause();
 });
 const upgrades = [
-  ["風", "Попутный ветер", "Удары на 30% чаще", () => (hero.rate *= 0.77)],
+  [
+    "風",
+    "Попутный ветер",
+    "Автоатаки на 30% чаще. Перезарядка ручного удара −15%",
+    () => (hero.rate *= 0.77),
+  ],
   ["月", "Лунный серп", "Радиус удара +35%", () => (hero.range *= 1.35)],
-  ["火", "Дух огня", "Урон каждого удара +1", () => hero.power++],
+  [
+    "火",
+    "Дух огня",
+    "Автоатака и ручной удар +1. Для ручного удара предел +3",
+    () => hero.power++,
+  ],
   [
     "雷",
     "Раскат грома",
@@ -1093,6 +1113,8 @@ function nextWave() {
     cd: 0,
     inv: 1,
     attack: 0,
+    strikeCD: 0,
+    strikeCombo: 0,
     walk: 0,
     swing: 0,
     flourish: 0,
@@ -1179,6 +1201,7 @@ function dash(a) {
     cd: cooldown,
     dashDuration: cooldown,
     dash: 0.165,
+    strikeCombo: 0.865,
     inv: Math.max(h.inv, 0.48),
     hits: new Set(),
   });
@@ -1223,6 +1246,10 @@ addEventListener("keydown", (e) => {
   if (mode === "run") {
     keys.add(e.code);
     if (e.code === "KeyE") technique();
+    if (e.code === "KeyF") {
+      e.preventDefault();
+      beginStrike("key");
+    }
     if (e.code === "Space") {
       e.preventDefault();
       dash();
@@ -1239,12 +1266,18 @@ field.onpointerdown = (e) => {
   if (mode !== "run") return;
   const { x, y } = gamePoint(e);
   if (e.pointerType === "mouse") {
+    if (e.button === 2) {
+      e.preventDefault();
+      if (beginStrike("mouse")) strikePress.pointer = { x, y };
+      return;
+    }
+    if (e.button !== 0) return;
     dash(Math.atan2(y / S - hero.y, x / S - hero.x));
     return;
   }
   if (stick) return;
   touch = true;
-  $("#technique").hidden = $("#boost").hidden = false;
+  strikeButton.hidden = $("#technique").hidden = $("#boost").hidden = false;
   field.setPointerCapture(e.pointerId);
   stick = { id: e.pointerId, x, y, dx: 0, dy: 0 };
 };
@@ -1273,6 +1306,10 @@ function positionButton() {
   boost.style.left = clamp(x, 48, viewWidth - 48) - 42 + "px";
   boost.style.top =
     clamp(y, Math.min(126, viewHeight * 0.45), viewHeight - 49) - 42 + "px";
+  placeStrike(
+    parseFloat(boost.style.left) + 42,
+    parseFloat(boost.style.top) + 42,
+  );
   if (typeof placeArt === "function") placeArt();
 }
 positionButton();
@@ -2169,6 +2206,7 @@ function step(dt) {
     return;
   }
   time += dt;
+  tickStrike(dt);
   tickArt(dt);
   dailyTick();
   const before = Math.ceil(remaining);
@@ -2386,7 +2424,12 @@ function step(dt) {
     updateStrikes(dt);
   const slow = dt * (h.slow > 0 ? 0.46 : 1);
   for (const s of shots) {
-    const t = s.hits ? dt : slow;
+    let t = s.hits ? dt : slow;
+    if (s.manualRange !== undefined) {
+      t = Math.min(t, s.manualRange / 740);
+      s.manualRange -= 740 * t;
+      if (s.manualRange <= 0.0001) s.dead = true;
+    }
     s.x += s.vx * t;
     s.y += s.vy * t;
     if (s.hits) {
@@ -2712,7 +2755,8 @@ function paintFx(f) {
   const t = 1 - f.life / f.total;
   c.save();
   c.translate(f.x, f.y);
-  if (
+  if (f.kind === "manualStrike") strikeFlash(f, t);
+  else if (
     f.kind === "moonCut" ||
     f.kind === "constellation" ||
     f.kind === "tempest"
@@ -2956,6 +3000,22 @@ function hud() {
     }
     c.globalAlpha = 1;
   }
+  if (
+    campaign() &&
+    !chapter &&
+    wave === 1 &&
+    time > 10 &&
+    time < 16 &&
+    !hero.strikeHint &&
+    noticeTime <= 0
+  ) {
+    hero.strikeHint = true;
+    announce(
+      touch
+        ? "Удар · удерживай для заряда и тяни для прицела"
+        : "F или ПКМ · удерживай и отпусти для мощной атаки",
+    );
+  }
   if (noticeTime > 0 || seals.length) {
     const msg =
       noticeTime > 0
@@ -2965,7 +3025,7 @@ function hud() {
           "/" +
           (hero.charm === 3 ? 2 : 3) +
           " · Призови кицунэ";
-    const y = touch ? H - 41 : small ? H - 137 : H - 44;
+    const y = touch ? H - 41 : H - 106;
     const w =
       noticeTime > 0 ? Math.min(W - 180, Math.max(420, msg.length * 10)) : 270;
     strip(W / 2 - w / 2 - 14, y - 20, w + 28, 43);
@@ -2987,7 +3047,7 @@ function hud() {
           ? "Веди пальцем для движения  ·  » Рывок"
           : "WASD — движение   ·   Клик — рывок";
     const w = touch ? 390 : 385;
-    const y = H - (touch || small ? 177 : 85);
+    const y = H - (touch ? 177 : 158);
     strip(W / 2 - w / 2 - 12, y - 21, w + 24, 43, "#faecd4f1");
     text(msg, W / 2, y, 16);
   }
@@ -3101,7 +3161,10 @@ function draw() {
   for (const f of fx) if (f.kind !== "trail" && f.kind !== "step") paintFx(f);
   c.restore();
   hud();
-  if (mode === "run") artHud();
+  if (mode === "run") {
+    artHud();
+    strikeHud();
+  }
 }
 const leaves = Array.from({ length: 25 }, () => [
   Math.random(),

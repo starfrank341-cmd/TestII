@@ -1054,3 +1054,20 @@ nav button:hover,
   #panel .mission {padding:3px;font-size:13px}
   #panel[data-mode="road"] p {font-size:12px}
 }
+#strikeButton {
+  position: fixed;
+  z-index: 1;
+  width: 68px;
+  height: 68px;
+  touch-action: none;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid #f3cb81;
+  color: #fff1d2;
+  background: radial-gradient(ellipse at 38% 30%, var(--fill,#ae251e), #28151c);
+  box-shadow: 0 0 0 2px #241412, inset 0 0 0 3px #241514, inset 0 0 0 4px #dca35a70;
+  font-size: 13px;
+  font-weight: 800;
+  text-shadow: 0 1px 3px #210c0c;
+  transform: none;
+}

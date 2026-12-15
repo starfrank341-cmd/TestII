@@ -787,6 +787,74 @@ with sync_playwright() as app:
       }
       return true;
     }""")
+    # Manual attacks use the simulation clock and do not spend a technique.
+    duel=boot(browser,1100,600)
+    duel.click("#start")
+    assert duel.evaluate("""()=>{
+      function setup(kind,positions){
+        resetRun(kind);nextWave();foes=[];hero.attack=hero.orb=99;
+        for(const [x,y] of positions)spawn("lord",hero.x+x,hero.y+y);
+      }
+      const lost=()=>foes.map(e=>e.max-e.hp).join();
+      const fire=(age=0,a=0)=>{
+        if(!beginStrike(91))throw Error("attack unavailable");
+        strikePress.angle=a;tickStrike(age);releaseStrike(91);draw();
+      }
+      setup(0,[[100,0],[90,90],[-100,0],[240,0]]);
+      fire();
+      if(lost()!=="4,4,0,0"||beginStrike(92)||hero.recharge)return false;
+      setup(0,[[100,0],[90,90],[-100,0],[240,0]]);
+      fire(.55);
+      if(lost()!=="9,0,0,9")return false;
+      setup(1,[[42,0]]);
+      fire();
+      if(shots.length!==3||new Set(shots.map(s=>s.hits)).size!==1)return false;
+      for(let i=0;i<82;i++)step(1/120);
+      if(lost()!=="3"||shots.some(s=>s.manualRange!==undefined))return false;
+      setup(1,[[100,0],[500,0],[510,100],[700,0]]);
+      fire(.56);
+      if(lost()!=="7,7,0,0")return false;
+      setup(2,[[90,0],[225,0],[360,0],[490,0]]);
+      fire();if(lost()!=="4,4,4,0")return false;
+      setup(2,[[90,0],[225,0]]);fire(.6);
+      if(lost()!=="10,0")return false;
+      setup(2,[]);fire();if(hero.strikeCD)return false;
+      for(let i=0;i<3;i++){
+        setup(i,[]);spawn("guard",hero.x+120,hero.y);fire(.56);
+        if(foes[0].armored||foes[0].hp>0)return false;
+      }
+      setup(0,[[100,0]]);hero.skills=["Попутный ветер"];hero.power+=5;
+      dash(0);fire();
+      if(lost()!=="9"||hero.strikeCombo||hero.strikeCD!==1.45*.85)return false;
+      setup(0,[[100,0]]);hero.strikeCombo=.2;fire(.6);
+      return lost()==="9";
+    }""")
+    duel.evaluate("start();foes=[];hero.attack=99")
+    duel.keyboard.down("f")
+    duel.wait_for_function("strikePress?.age>=.55",timeout=3500)
+    duel.keyboard.press("Escape")
+    duel.keyboard.up("f")
+    assert duel.evaluate("mode==='pause'&&!strikePress&&!hero.strikeCD")
+    duel.keyboard.press("Escape")
+    duel.mouse.click(220,300,button="right")
+    assert duel.evaluate("hero.strikeCD>0&&hero.cd<=0&&hero.face===-1")
+    duel.evaluate("start();foes=[]")
+    duel.keyboard.press("f")
+    assert duel.evaluate("hero.strikeCD>0")
+    duel.close()
+    pad=boot(browser,390,844,True)
+    pad.tap("#start")
+    pad.tap("#strikeButton")
+    assert pad.evaluate("hero.strikeCD>0 && !hero.recharge")
+    pad.evaluate("resetRun(1);nextWave();hero.orb=hero.attack=99;foes=[]")
+    box=pad.locator("#strikeButton").bounding_box()
+    session=pad.context.new_cdp_session(pad)
+    for action,dy in [('touchStart',0),('touchMove',-70)]:
+        session.send('Input.dispatchTouchEvent',dict(type=action,touchPoints=[dict(x=box['x']+34,y=box['y']+34+dy)]))
+    pad.wait_for_function("strikePress?.age>=.55&&Math.cos(strikeAngle())<-.99",timeout=3500)
+    session.send('Input.dispatchTouchEvent',dict(type="touchEnd",touchPoints=[]))
+    assert pad.evaluate("hero.strikeCD>1.45&&!strikePress&&!hero.recharge")
+    pad.close()
     browser.close()
     assert not errors, errors
     print('Standalone desktop and touch checks passed')
