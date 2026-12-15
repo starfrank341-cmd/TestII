@@ -10,6 +10,8 @@ const areaThemes = [
   ],
   bossThemes = ["gate", "tengu", "fox", "eclipse", "dragon", "tide", "spring"];
 const scoresheets = {
+  lake: "music/lake.mp3",
+  watch: "music/watch.mp3",
   snow: "music/snow.mp3",
   fire: "music/fire.mp3",
   lights: "music/lights.mp3",
@@ -67,11 +69,15 @@ async function syncMusic() {
       ? ""
       : !$("main").hidden
         ? "dawn"
-        : hero?.day
-          ? "moon"
-          : wave === 5
-            ? bossThemes[encounter()]
-            : areaThemes[region().id];
+        : hero?.raid
+          ? hero.raid.boss
+            ? "watch"
+            : "lake"
+          : hero?.day
+            ? "moon"
+            : wave === 5
+              ? bossThemes[encounter()]
+              : areaThemes[region().id];
   const level =
     mode === "run"
       ? 0.38

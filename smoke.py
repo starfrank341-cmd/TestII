@@ -102,6 +102,7 @@ with sync_playwright() as app:
         assert p.locator('.choice').count() == 3
         p.locator('.choice').first.click()
         if p.evaluate("mode==='fork'"): p.locator(".routeCard").first.click()
+        if p.evaluate("mode==='style'"): p.locator(".routeCard").first.click()
         assert p.evaluate('wave') == wave+1
     p.evaluate("skipScene();hurt(foes.find(e=>e.type==='lord'),1000,0)")
     p.get_by_text('Босс повержен').wait_for()
@@ -126,6 +127,7 @@ with sync_playwright() as app:
             assert len(set(p.locator('.choice').all_text_contents())) == 3
             p.locator('.choice').first.click()
             if p.evaluate("mode==='fork'"): p.locator(".routeCard").first.click()
+            if p.evaluate("mode==='style'"): p.locator(".routeCard").first.click()
             assert p.evaluate('totalWave()') == chapter*5+wave+1
         p.evaluate("skipScene();hurt(foes.find(e=>e.type==='lord'),1000,0)")
         p.get_by_text('Босс повержен').wait_for(timeout=3000)
@@ -526,6 +528,7 @@ with sync_playwright() as app:
         return !hunt&&score===1500&&hero.hp===6;
     }""")
     # Rotated routes keep chapter difficulty, save the origin and use unique hazards.
+    m.close()
     a = boot(browser, 980, 490, True)
     a.tap('#scores')
     a.get_by_text("Альбом странствий", exact=False).tap()
@@ -577,6 +580,7 @@ with sync_playwright() as app:
         old.checkpoint=null;
         return restore(old)&&unlocked(4)&&!unlocked(5)&&collected(0)===0;
     }""")
+    a.close()
     six=boot(browser,1100,550)
     assert six.evaluate("""()=>{
       const initial=JSON.stringify(snapshot());
@@ -672,6 +676,7 @@ with sync_playwright() as app:
       return keys.size===14;
     }""")
     # Alternate branches survive both local checkpoints and portable saves.
+    six.close()
     seven=boot(browser,780,360,True)
     seven.tap("#pick")
     seven.tap(".looksLink")
@@ -695,6 +700,7 @@ with sync_playwright() as app:
     seven.tap(".other")
     assert seven.evaluate("""()=>{
         if(hero.echo||!hero.siphon||!alternate("echo"))return false;
+        hero.style=2;
         cleared=1;suspendRun();
         const good=snapshot(),bad=structuredClone(good);
         bad.checkpoint.branches=["storm"];
@@ -702,7 +708,7 @@ with sync_playwright() as app:
     }""")
     seven.reload()
     seven.tap("#continue")
-    assert seven.evaluate("mode==='road'&&alternate('echo')")
+    assert seven.evaluate("mode==='road'&&hero.style===2&&alternate('echo')")
     seven.tap(".curse")
     assert seven.evaluate("""()=>{
       if(hero.echo||!hero.siphon||!hero.pact.task)return false;
@@ -788,6 +794,7 @@ with sync_playwright() as app:
       return true;
     }""")
     # Manual attacks use the simulation clock and do not spend a technique.
+    seven.close()
     duel=boot(browser,1100,600)
     duel.click("#start")
     assert duel.evaluate("""()=>{
@@ -855,6 +862,70 @@ with sync_playwright() as app:
     session.send('Input.dispatchTouchEvent',dict(type="touchEnd",touchPoints=[]))
     assert pad.evaluate("hero.strikeCD>1.45&&!strikePress&&!hero.recharge")
     pad.close()
+    raid=boot(browser,812,375,True)
+    assert raid.evaluate("""()=>{
+      function fire(k,style,points){
+        resetRun(k);nextWave();foes=[];hero.style=style;
+        for(const [x,y] of points)spawn('lord',hero.x+x,hero.y+y);
+        manualCombat(hero,0,style===2,false,foes);draw();
+        return foes.map(e=>e.max-e.hp).join()
+      }
+      if(fire(0,1,[[-120,0],[120,0]])!=="4,4")return false;
+      if(fire(0,2,[[110,0],[270,0],[270,95]])!=="9,14,5")return false;
+      fire(1,1,[]);
+      if(shots.length!==5||new Set(shots.map(s=>s.hits)).size!==1)return false;
+      if(fire(1,2,[[24,0],[400,98],[400,-98]])!=="7,7,7")return false;
+      if(fire(2,1,[[90,0],[290,0],[490,0],[690,0],[890,0],[1090,0]])!=="4,4,4,4,4,0")return false;
+      if(fire(2,2,[[120,0],[210,0],[370,0]])!=="10,6,0")return false;
+      home();return true;
+    }""")
+    raid.tap('#raid')
+    raid.locator('.raidRow button').nth(1).tap()
+    raid.locator('.raidRow button').last.tap()
+    raid.tap('.routeCard.other')
+    raid.wait_for_function("playingTrack?.key==='lake'",timeout=5000)
+    assert raid.evaluate("""()=>{
+      const r=hero.raid;
+      if(!r.hard||hero.kind!==1||hero.style!==2||legacy.chosen!==0||campaign()||plan||seals.length)return false;
+      for(let i=0;i<3;i++){
+        Object.assign(hero,beacon(i));raidTick(1);
+        hero.x=0;raidTick(.3);
+        if(r.lit!==i||r.hold!==1)return false;
+        Object.assign(hero,beacon(i));raidTick(1);
+      }
+      if(r.guards.length!==2)return false;
+      for(const e of r.guards)hurt(e,100,0);
+      raidTick(.01);draw();
+      const b=r.boss;
+      b.hp=110;b.wait=0;clockMove(b,.01);
+      if(b.pulse.angles.length!==3)return false;
+      const hp=hero.hp;hero.inv=0;
+      clockMove(b,.9);draw();
+      if(hero.hp!==hp-1)return false;
+      clockMove(b,.3);clockMove(b,2);clockMove(b,1);
+      return shots.length===14;
+    }""")
+    raid.wait_for_function("playingTrack?.key==='watch'",timeout=5000)
+    raid.evaluate("hurt(hero.raid.boss,999,0);for(let n=0;n<12&&mode==='run';n++)step(1/120);skipScene()")
+    assert raid.evaluate("""()=>{
+      const data=structuredClone(snapshot());
+      if(mode!=='result'||legacy.jade!==3||!legacy.raids[4]||stats.runs||!validSave(data))return false;
+      data.legacy.raids[4]=-1;
+      return !validSave(data)
+    }""")
+    raid.tap('#panel .primary')
+    assert raid.evaluate("""()=>{
+      if(!hero.raid.hard||hero.kind!==1||hero.style!==2)return false;
+      time=70;endRaid(true);
+      if(legacy.jade!==3||legacy.raids[4]>=700)return false;
+      startRaid(0,1,false);remaining=.005;step(.01);
+      if(mode!=='result'||!document.querySelector('#panel').textContent.includes('Время вышло'))return false;
+      startRaid(2,2,true);hero.hp=0;step(.01);skipScene();
+      return mode==='result'&&legacy.jade===3&&stats.runs===0
+    }""")
+    raid.reload()
+    assert raid.evaluate("legacy.raids[4]>0&&legacy.chosen===0&&legacy.owned.length===1")
+    raid.close()
     browser.close()
     assert not errors, errors
     print('Standalone desktop and touch checks passed')

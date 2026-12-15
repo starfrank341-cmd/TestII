@@ -298,6 +298,7 @@ function validSave(save) {
   if (
     save?.format !== "ronin-3" ||
     !l ||
+    !validRaids(l.raids) ||
     (l.stamps !== undefined &&
       (!Array.isArray(l.stamps) ||
         l.stamps.length !== 3 ||

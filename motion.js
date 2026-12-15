@@ -96,8 +96,10 @@ function resolveScene(kind) {
     banner = 0;
     resume();
     if (document.hidden) pause();
-  } else if (kind === "victory") reward();
-  else finish(false);
+  } else if (kind === "victory") {
+    if (hero.raid) endRaid(true);
+    else reward();
+  } else finish(false);
 }
 function skipScene() {
   if (mode === "scene" && scene) resolveScene(scene.kind);
@@ -112,6 +114,14 @@ function sceneFrame(dt) {
   drawScene();
 }
 function sceneBoss(x, y, size) {
+  if (hero.raid) {
+    c.save();
+    c.translate(x, y);
+    c.scale(size / 145, size / 145);
+    clockFace(c, { x: 0, y: 0, hp: 1, max: 2 });
+    c.restore();
+    return;
+  }
   c.save();
   c.translate(x, y);
   const cell = spiritCell();
@@ -297,14 +307,20 @@ function drawScene() {
     "#ffda89",
     "left",
   );
-  const title = fallen ? roster[hero.kind].name : bossName();
+  const title = fallen
+    ? roster[hero.kind].name
+    : hero.raid
+      ? "Часовой луны"
+      : bossName();
   const font = Math.min(62, W * (title.length > 17 ? 0.033 : 0.043));
   text(title, leftX, H * 0.417, font, white, "left");
-  const subtitle = fallen
-    ? "Волна " + totalWave() + "  ·  " + score + " очков"
-    : entry
-      ? encounters[encounter()][2]
-      : "Волна " + totalWave() + " пройдена";
+  const subtitle = hero.raid
+    ? "Ночной рейд · " + fmt(time)
+    : fallen
+      ? "Волна " + totalWave() + "  ·  " + score + " очков"
+      : entry
+        ? encounters[encounter()][2]
+        : "Волна " + totalWave() + " пройдена";
   text(subtitle, leftX, H * 0.56, Math.min(25, W * 0.024), white, "left");
   if (kind === "victory") {
     const voices = [

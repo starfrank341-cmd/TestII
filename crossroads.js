@@ -28,6 +28,7 @@ const branches = {
   ],
 };
 function validBranches(data) {
+  if (![0, 1, 2].includes(data.style ?? 0)) return false;
   const keys = data.branches;
   return (
     keys === undefined ||
@@ -48,19 +49,19 @@ function forkAfterCard(name) {
     (p) =>
       p.pair.includes(name) && p.pair.every((n) => hero.skills.includes(n)),
   );
-  if (!p) return nextWave();
+  if (!p) return afterRewardPick();
   const [title, desc] = branches[p.key];
   dialog(
     "fork",
     "Выбери эволюцию",
     "<p>" + p.pair.join(" + ") + "<br>Одна ветвь до конца похода</p>",
     [
-      [card("Основная", p.name, p.desc), nextWave, "routeCard"],
+      [card("Основная", p.name, p.desc), afterRewardPick, "routeCard"],
       [
         card("Альтернатива", title, desc),
         () => {
           hero.branches.push(p.key);
-          nextWave();
+          afterRewardPick();
         },
         "routeCard other",
       ],

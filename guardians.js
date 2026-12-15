@@ -17,7 +17,7 @@ const trials = [
   ],
 ];
 function campaign(h = hero) {
-  return !h.day && !h.practice;
+  return !h.day && !h.practice && !h.raid;
 }
 function hasRelic(id) {
   return campaign() && hero.relic === id;

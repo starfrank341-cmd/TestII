@@ -15,7 +15,10 @@ function manualCombat(h, angle, charged, combo, enemies) {
     bonus = Math.min(3, Math.max(0, h.power - (kind === 1 ? 1 : 2)));
   const power =
     (charged ? [9, 7, 10] : [4, 3, 4])[kind] + bonus + (combo ? 2 : 0);
+  const quick = h.style === 1 && !charged,
+    focused = h.style === 2 && charged;
   const reach = strikeReach(kind, charged);
+  const rays = kind === 1 && focused ? [-0.24, 0, 0.24] : [0];
   const live = enemies.filter((e) => e.hp > 0);
   const a = angle ?? strikeDirection(h, live);
   const ux = Math.cos(a),
@@ -27,7 +30,15 @@ function manualCombat(h, angle, charged, combo, enemies) {
     const along = dx * ux + dy * uy,
       side = Math.abs(dy * ux - dx * uy);
     if (d > reach + e.r) return false;
-    if (d <= e.r) return true;
+    if (d <= e.r || (kind === 0 && quick)) return true;
+    if (kind === 1 && focused)
+      return rays.some((offset) => {
+        const b = a + offset;
+        return (
+          dx * Math.cos(b) + dy * Math.sin(b) >= 0 &&
+          Math.abs(dy * Math.cos(b) - dx * Math.sin(b)) <= 18 + e.r
+        );
+      });
     if (kind === 1 || (charged && kind === 0))
       return along >= 0 && side <= e.r + (kind === 1 ? 18 : 32);
     return along >= d * Math.cos(kind === 0 ? 1.18 : 0.82);
@@ -37,7 +48,7 @@ function manualCombat(h, angle, charged, combo, enemies) {
   h.swing = 0.26;
   if (kind === 1 && !charged) {
     const hits = new Set();
-    for (const delta of [-0.35, 0, 0.35])
+    for (const delta of quick ? [-0.7, -0.35, 0, 0.35, 0.7] : [-0.35, 0, 0.35])
       shots.push({
         x: h.x,
         y: h.y,
@@ -52,7 +63,7 @@ function manualCombat(h, angle, charged, combo, enemies) {
     let origin = h,
       pool = targets;
     const visited = new Set();
-    for (let n = 0; n < (charged ? 1 : 3) && pool.length; n++) {
+    for (let n = 0; n < (charged ? 1 : quick ? 5 : 3) && pool.length; n++) {
       const target = closestStrikeTarget(origin, pool);
       effect("bolt", origin.x, origin.y, 0.24, {
         dx: target.x - origin.x,
@@ -66,23 +77,38 @@ function manualCombat(h, angle, charged, combo, enemies) {
         });
       }
       hurt(target, power, 90, charged);
+      if (focused) {
+        effect("nova", target.x, target.y, 0.32, { r: 126 });
+        for (const e of live)
+          if (e !== target && dist(target, e) <= 126 + e.r)
+            hurt(e, 6, 155, true);
+      }
       visited.add(target);
       origin = target;
       pool = live.filter(
         (e) =>
           e.hp > 0 &&
           !visited.has(e) &&
-          Math.hypot(e.x - origin.x, e.y - origin.y) <= 165 + e.r,
+          Math.hypot(e.x - origin.x, e.y - origin.y) <=
+            (quick ? 220 : 165) + e.r,
       );
     }
   } else {
-    effect("manualStrike", h.x, h.y, 0.23, {
-      a,
-      reach,
-      kindIndex: kind,
-      charged,
-    });
+    for (const offset of rays)
+      effect("manualStrike", h.x, h.y, 0.23, {
+        a: a + offset,
+        circle: quick,
+        reach,
+        kindIndex: kind,
+        charged,
+      });
     for (const e of targets) hurt(e, power, charged ? 260 : 120, charged);
+    if (kind === 0 && focused) {
+      const tip = { x: h.x + ux * reach, y: h.y + uy * reach };
+      effect("nova", tip.x, tip.y, 0.32, { r: 104 });
+      for (const e of live)
+        if (dist(e, tip) <= 104 + e.r) hurt(e, 5, 180, true);
+    }
   }
   return true;
 }
@@ -245,6 +271,21 @@ function strikeHud() {
   {
     c.rotate(a);
     const length = strikeReach(hero.kind, charged);
+    if (hero.style === (charged ? 2 : 1)) {
+      if (!hero.kind)
+        ring(charged ? length : 0, 0, charged ? 104 : length, "#ffe066", 3);
+      if (hero.kind === 1)
+        for (const delta of charged ? [-0.24, 0.24] : [-0.7, -0.35, 0.35, 0.7])
+          line(
+            c,
+            "#ffe066",
+            2,
+            0,
+            0,
+            length * Math.cos(delta),
+            length * Math.sin(delta),
+          );
+    }
     line(c, "#2b1721aa", 6, 56, 0, length, 0);
     line(c, charged ? "#73ffde" : "#ffe066", 2, 56, 0, length, 0);
     poly(c, "#ffe066", [length, 0, length - 16, -8, length - 16, 8]);
@@ -310,8 +351,62 @@ function strikeFlash(f, t) {
     ring(24, 0, 19 * pulse, "#fff5b4", 3);
   } else {
     const r = f.reach * (0.8 + 0.2 * t);
+    if (f.circle) {
+      ring(0, 0, r, hue, 22);
+      ring(0, 0, r, "#fff6bc", 6);
+      return;
+    }
     ring(0, 0, r, hue, 22, -1.18, 2.36);
     ring(0, 0, r, "#fff6bc", 6, -1.18, 2.36);
     ring(0, 0, r - 21, "#ffbf57", 3, -0.88, 1.76);
   }
+}
+
+const schools = [
+  [
+    ["Багряный вихрь", "Быстрый взмах бьёт вокруг героя, даже за спиной."],
+    [
+      "Раскол земли",
+      "На конце заряженного удара взрыв наносит ещё 5 урона. Держи дистанцию.",
+    ],
+  ],
+  [
+    [
+      "Хвост кометы",
+      "Быстрый веер выпускает пять сфер вместо трёх. Одна цель получает один удар.",
+    ],
+    [
+      "Три луны",
+      "Заряд выпускает три пробивающих луча. Урон вблизи не складывается.",
+    ],
+  ],
+  [
+    [
+      "Грозовая сеть",
+      "Быстрая молния прыгает по пяти целям. Дальность скачка растёт со 165 до 220.",
+    ],
+    [
+      "Раскат",
+      "Заряженная молния пробивает щиты и бьёт соседей цели на 6 урона.",
+    ],
+  ],
+];
+function schoolCards(kind, choose) {
+  return schools[kind].map(([name, desc], i) => [
+    card(i ? "Заряд · 0,55 с" : "Быстрый удар", name, desc),
+    () => choose(i + 1),
+    i ? "routeCard other" : "routeCard",
+  ]);
+}
+function afterRewardPick() {
+  if (!campaign() || hero.style || wave !== 2) return nextWave();
+  dialog(
+    "style",
+    "Школа удара",
+    "<p>" + roster[hero.kind].name + " · Выбери один стиль до конца похода</p>",
+    schoolCards(hero.kind, (style) => {
+      hero.style = style;
+      nextWave();
+    }),
+  );
 }

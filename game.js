@@ -149,6 +149,7 @@ function change(next) {
       "sanctuary",
       "ending",
       "daily",
+      "raidMenu",
       "workshop",
       "dojo",
       "profile",
@@ -208,7 +209,7 @@ $("#how").onclick = () =>
 <p><b>Удар</b> — F, правая кнопка мыши или кнопка «Удар». Нажми для быстрой атаки. Удерживай 0,55 с и отпусти для пробития щита. На телефоне тяни от кнопки для прицеливания. Сразу после рывка удар наносит на 2 урона больше.</p>
 <p><b>Движение</b> — WASD, стрелки или веди пальцем по экрану.</p>
 <p><b>Рывок</b> — пробел по ходу движения, щелчок мышью к цели или кнопка » на экране. Зелёная метка под героем означает готовность. Повторяй рывки через троих каждые 2,5 секунды для серии и дополнительных очков. Пройди сквозь трёх врагов, чтобы сразу повторить рывок и вернуть 1 жизнь (исцеление раз за волну).</p>
-<p><b>Алые искры</b> — собери 10 для взрыва вокруг героя. Враги, побеждённые взрывом искр, не оставляют искр. После каждой волны выбери усиление и восстанови 1 жизнь. Перед боссом вернутся все жизни. Выйди из цветных кругов до удара стихии.</p>
+<p><b>Алые искры</b> — собери 10 для взрыва вокруг героя. Враги, побеждённые взрывом искр, не оставляют искр. После второй волны выбери школу удара до конца похода. После каждой волны выбери усиление и восстанови 1 жизнь. Перед боссом вернутся все жизни. Выйди из цветных кругов до удара стихии.</p>
 <p><b>Поручения</b> выдаются автоматически на главу. Следи за счётчиком под таймером. За выполнение сразу получишь 2 нефрита. После босса выбери дар или проклятие, поручение действует при любом выборе.</p><p><b>Особый приём</b> — E или круглая кнопка рядом с рывком. Число показывает секунды до готовности. Описание есть на паузе.</p><p><b>Кицунэ</b> — собери три золотые печати на арене. Лиса будет атаковать ближайшего врага до конца волны.</p><p><b>Пауза</b> — Esc или кнопка Ⅱ.</p></div>`,
     [
       ["Начать забег", start, "primary"],
@@ -267,11 +268,13 @@ function pause() {
       "<p>" +
         roster[hero.kind].name +
         " · " +
-        (hero.practice
-          ? "Тренировка"
-          : hero.day
-            ? "Дозор · " + fmt(remaining)
-            : region().title + " · Волна " + totalWave()) +
+        (hero.raid
+          ? "Рейд · " + fmt(remaining)
+          : hero.practice
+            ? "Тренировка"
+            : hero.day
+              ? "Дозор · " + fmt(remaining)
+              : region().title + " · Волна " + totalWave()) +
         " · " +
         score +
         " очков</p><p>" +
@@ -285,6 +288,9 @@ function pause() {
         "</b> · " +
         arts[hero.kind][1] +
         "<br>" +
+        (hero.style
+          ? schools[hero.kind][hero.style - 1].join(" · ") + "<br>"
+          : "") +
         (veteran() ? "Буря · " : "") +
         (campaign() && hero.relic >= 0
           ? trophies[hero.relic][0] + "<br>"
@@ -521,6 +527,7 @@ function suspendRun() {
     longest: hero.longest,
     dashCount: hero.dashCount,
     recharge: hero.recharge,
+    style: hero.style ?? 0,
     branches: hero.branches.slice(),
     skills: hero.skills.slice(),
     charge: hero.charge,
@@ -559,6 +566,7 @@ $("#continue").onclick = () => {
   score = data.score;
   kills = data.kills;
   best = data.best;
+  hero.style = data.style ?? 0;
   hero.branches = data.branches ?? [];
   hero.skills = data.skills;
   for (const name of data.skills) skillRegistry.get(name)();
@@ -670,8 +678,10 @@ try {
     data.owned.includes(data.chosen) &&
     Number.isInteger(data.chosen) &&
     roster[data.chosen]
-  )
+  ) {
     legacy = data;
+    if (!validRaids(legacy.raids)) delete legacy.raids;
+  }
 } catch {
   persistent = false;
 }
@@ -978,6 +988,7 @@ function saveRun() {
   } catch {}
 }
 function finish(win, retired = false) {
+  if (hero.raid) return endRaid(false, retired ? "Рейд прерван" : "Герой пал");
   if (hero.practice) return practiceResult(win, retired);
   if (hero.day) return endDaily(win);
   const reason = win
@@ -1064,6 +1075,7 @@ function start() {
 }
 $("#start").onclick = start;
 function duration() {
+  if (hero.raid) return 110;
   if (hero.day) return 75;
   return [0, 18, 24, 28, 30, Infinity][wave];
 }
@@ -1137,6 +1149,7 @@ function nextWave() {
   else if (wave === 1 && (hero.origin || chapter)) announce(region().hint);
   resume();
   tone(130, 46, 0.55, 0.18);
+  if (hero.raid) return;
   if (wave === 5) {
     spawn("lord", W / 2, 145);
     announce(encounters[encounter()][2]);
@@ -1236,6 +1249,7 @@ addEventListener("keydown", (e) => {
         "result",
         "roster",
         "daily",
+        "raidMenu",
         "workshop",
         "dojo",
         "profile",
@@ -1649,7 +1663,7 @@ function resetEvents() {
   noticeTime = 0;
   fox = null;
   seals = [];
-  if (wave === 5) return;
+  if (hero.raid || wave === 5) return;
   const offset = rnd(0, TAU);
   const goal = hero.charm === 3 ? 2 : 3;
   for (let i = 0; i < goal; i++) {
@@ -2068,6 +2082,7 @@ function drawEclipse(e) {
 }
 
 function moveEnemy(e, dt) {
+  if (e.clockwork) return clockMove(e, dt);
   const h = hero,
     d = dist(e, h),
     a = aim(e, h),
@@ -2205,6 +2220,7 @@ function step(dt) {
     freeze -= dt;
     return;
   }
+  if (hero.raid?.boss?.hp <= 0) return beginScene("victory");
   time += dt;
   tickStrike(dt);
   tickArt(dt);
@@ -2218,59 +2234,65 @@ function step(dt) {
   banner -= dt;
   shake = Math.max(0, shake - 38 * dt);
   if (remaining <= 0) {
+    if (hero.raid) return endRaid(false, "Время вышло");
     if (hero.day) return endDaily(true);
     score += wave * 100;
     reward();
     return;
   }
-  waveReinforcements(dt);
-  events(dt);
-  omenTick(dt);
-  if (wave === 2 && remaining < 19 - formation * 10) {
-    spawn("monk");
-    formation++;
-  }
-  if (!chapter && !hero.origin && wave === 1 && time > 4.5 + formation * 7) {
-    // A line of spirits invites the player to chain their first dash.
-    const a = aim(hero, { x: W / 2, y: H / 2 });
-    const dir =
-      dist(hero, { x: W / 2, y: H / 2 }) < 80 ? (formation ? Math.PI : 0) : a;
-    for (let i = 0; i < 4; i++) {
-      const r = 195 + 40 * i;
-      spawn(
-        i === 3 ? "hunter" : "wisp",
-        hero.x + Math.cos(dir) * r,
-        hero.y + Math.sin(dir) * r,
-      );
+  if (hero.raid) raidTick(dt);
+  else {
+    waveReinforcements(dt);
+    events(dt);
+    omenTick(dt);
+    if (wave === 2 && remaining < 19 - formation * 10) {
+      spawn("monk");
+      formation++;
     }
-    if (!hero.longest && formation === 0)
-      hero.lesson = { target: foes.at(-3), until: time + 1.55 };
-    formation++;
-  }
-  if (spawnIn <= 0 && foes.length < 65) {
-    const count =
-      wave === 5 ? 1 : 1 + Math.floor(wave / 2) + (remaining < 10 ? 1 : 0);
-    for (let i = 0; i < count; i++) {
-      const r = Math.random();
-      spawn(
-        (chapter || wave >= 3) && r < 0.13
-          ? "monk"
-          : (chapter || wave >= 2) && r < 0.26
-            ? "hunter"
-            : wave < 5 && r < 0.38 && wave > 1
-              ? "brute"
-              : "wisp",
-      );
+    if (!chapter && !hero.origin && wave === 1 && time > 4.5 + formation * 7) {
+      // A line of spirits invites the player to chain their first dash.
+      const a = aim(hero, { x: W / 2, y: H / 2 });
+      const dir =
+        dist(hero, { x: W / 2, y: H / 2 }) < 80 ? (formation ? Math.PI : 0) : a;
+      for (let i = 0; i < 4; i++) {
+        const r = 195 + 40 * i;
+        spawn(
+          i === 3 ? "hunter" : "wisp",
+          hero.x + Math.cos(dir) * r,
+          hero.y + Math.sin(dir) * r,
+        );
+      }
+      if (!hero.longest && formation === 0)
+        hero.lesson = { target: foes.at(-3), until: time + 1.55 };
+      formation++;
     }
-    // Extra pressure on late survival waves, including the first after a boss.
-    spawnGroup++;
-    if (campaign() && wave !== 5 && chapter >= 4 && foes.length < 65) {
-      const interval = Math.max(2, 8 - chapter);
-      if (spawnGroup % interval === 0)
-        spawn((spawnGroup / interval) % 2 ? "hunter" : "brute");
+    if (spawnIn <= 0 && foes.length < 65) {
+      const count =
+        wave === 5 ? 1 : 1 + Math.floor(wave / 2) + (remaining < 10 ? 1 : 0);
+      for (let i = 0; i < count; i++) {
+        const r = Math.random();
+        spawn(
+          (chapter || wave >= 3) && r < 0.13
+            ? "monk"
+            : (chapter || wave >= 2) && r < 0.26
+              ? "hunter"
+              : wave < 5 && r < 0.38 && wave > 1
+                ? "brute"
+                : "wisp",
+        );
+      }
+      // Extra pressure on late survival waves, including the first after a boss.
+      spawnGroup++;
+      if (campaign() && wave !== 5 && chapter >= 4 && foes.length < 65) {
+        const interval = Math.max(2, 8 - chapter);
+        if (spawnGroup % interval === 0)
+          spawn((spawnGroup / interval) % 2 ? "hunter" : "brute");
+      }
+      spawnIn =
+        wave === 5
+          ? 1.85
+          : Math.max(0.54, 1.04 - 0.086 * wave - 0.065 * chapter);
     }
-    spawnIn =
-      wave === 5 ? 1.85 : Math.max(0.54, 1.04 - 0.086 * wave - 0.065 * chapter);
   }
   if ((comboTime -= dt) <= 0) combo = 0;
   const h = hero;
@@ -2449,6 +2471,7 @@ function step(dt) {
   );
   foes = foes.filter((e) => e.hp > 0);
   if (hero.hp <= 0) return beginScene("fallen");
+  if (hero.raid?.boss?.hp <= 0) return beginScene("victory");
   if (wave === 5 && !foes.some((e) => e.type === "lord")) {
     beginScene("victory");
     return;
@@ -2584,6 +2607,7 @@ function landscape() {
   g.fillRect(0, 0, w, h);
 }
 function atmosphere() {
+  if (hero.raid) return paintNight();
   if (cachedMap !== stopIndex()) landscape();
   c.drawImage(paper, -4, -4, W + 8, H + 8);
   if (stopIndex()) return;
@@ -2683,6 +2707,7 @@ function enemy(e) {
   paintEnemy(c, e);
 }
 function paintEnemy(c, e) {
+  if (e.clockwork) return clockFace(c, e);
   const boss = e.type === "lord",
     big = boss || e.type === "brute",
     monk = ["caller", "monk"].includes(e.type);
@@ -2913,10 +2938,20 @@ function waveIndicator(boss) {
     const left = Math.max(0, Math.ceil(remaining));
     const color = left <= 5 ? "#ff8560" : "#ffdc87";
     text(
-      hero.day ? "Дозор" : "Волна " + totalWave(),
+      hero.raid
+        ? medal(raidTenths())
+        : hero.day
+          ? "Дозор"
+          : "Волна " + totalWave(),
       x - w / 2 + 13,
       35,
-      compact && totalWave() > 9 ? 16 : compact ? 18 : 22,
+      hero.raid
+        ? Math.min(21, w * 0.078)
+        : compact && totalWave() > 9
+          ? 16
+          : compact
+            ? 18
+            : 22,
       white,
       "left",
     );
@@ -2948,7 +2983,8 @@ function hud() {
     small = W < 950;
   statusInk(h, small);
   waveIndicator(foes.find((e) => e.type === "lord"));
-  taskPanel();
+  if (hero.raid) raidHud();
+  else taskPanel();
   dashIndicator();
   drawChain();
   healthFeedback();
@@ -2980,13 +3016,15 @@ function hud() {
     c.shadowColor = "#160d08";
     c.shadowBlur = 6;
     text(
-      hero.day
-        ? "Лунный дозор"
-        : wave === 5
-          ? bossName()
-          : wave === 1 && (chapter || hero.origin)
-            ? region().title
-            : "Волна " + totalWave(),
+      hero.raid
+        ? "Озеро отражений"
+        : hero.day
+          ? "Лунный дозор"
+          : wave === 5
+            ? bossName()
+            : wave === 1 && (chapter || hero.origin)
+              ? region().title
+              : "Волна " + totalWave(),
       W / 2,
       H * 0.34,
       38,
@@ -3032,6 +3070,7 @@ function hud() {
     text(msg, W / 2, y, Math.min(16, (w * 1.61) / msg.length), "#ffda82");
   }
   if (
+    campaign() &&
     !chapter &&
     !hero.origin &&
     wave === 1 &&

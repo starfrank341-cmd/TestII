@@ -973,13 +973,13 @@ nav button:hover,
 }
 
 /* Paired choices and the two costume previews share the same paper panels. */
-#panel:is([data-mode="road"], [data-mode="fork"], [data-mode="wardrobe"]) {
+#panel:is([data-mode="road"], [data-mode="fork"],[data-mode="style"], [data-mode="wardrobe"]) {
   width: min(94%, 740px);
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-#panel:is([data-mode="road"], [data-mode="fork"], [data-mode="wardrobe"]) > :is(h2,p,div) {
+#panel:is([data-mode="road"], [data-mode="fork"],[data-mode="style"], [data-mode="wardrobe"]) > :is(h2,p,div) {
   grid-column: 1/-1;
   margin: 0;
 }
@@ -1035,8 +1035,8 @@ nav button:hover,
   height:auto;
 }
 @media (max-height:480px),(max-width:480px){
-  #panel:is([data-mode="road"],[data-mode="fork"],[data-mode="wardrobe"]){padding:14px 22px;gap:6px}
-  #panel:is([data-mode="road"],[data-mode="fork"],[data-mode="wardrobe"]) h2:after{display:none}
+  #panel:is([data-mode="road"],[data-mode="fork"],[data-mode="style"],[data-mode="wardrobe"]){padding:14px 22px;gap:6px}
+  #panel:is([data-mode="road"],[data-mode="fork"],[data-mode="style"],[data-mode="wardrobe"]) h2:after{display:none}
   #panel .routeCard {gap:5px;padding:8px}
   #panel .routeCard span {font-size:12px}
   #panel .outfit canvas {width:min(100%,42dvmin)}
@@ -1070,4 +1070,22 @@ nav button:hover,
   font-weight: 800;
   text-shadow: 0 1px 3px #210c0c;
   transform: none;
+}
+
+.nights {display:flex; gap:.48em; width:21.7em;justify-content:center}
+#menu .nights button {width:50%;height:2.7em;font-size:.97em;margin:0;padding:0}
+#raid {color:#ffe8b7;background:linear-gradient(130deg,#103234,#106862,#103234);box-shadow:0 0 0 2px #17151e,inset 0 0 0 3px #181620,inset 0 0 0 4px #edbd6b;border:0}
+#raid:hover {filter:brightness(1.25)}
+#panel[data-mode="raidMenu"] {width:min(94%,760px);display:grid;grid-template-columns:1fr 1fr;gap:9px}
+#panel[data-mode="raidMenu"] > :is(h2,p,div) {grid-column:1/-1;margin:0}
+.raidRow {display:flex;gap:6px}
+#panel .raidRow button {flex:1;margin:0;padding:8px 3px;font-size:15px}
+#panel .raidRow button[aria-pressed=true] {background:#15554d;color:#fff4ce}
+.raidStart {font-weight:800;text-transform:uppercase;letter-spacing:1px;color:#8e341c;font-size:13px}
+@media(max-height:500px),(max-width:500px){
+#panel[data-mode="raidMenu"] {gap:5px;padding:12px 23px}
+#panel[data-mode="raidMenu"] h2 {font-size:21px}
+#panel[data-mode="raidMenu"] h2:after {display:none}
+#panel[data-mode="raidMenu"] p,#panel .raidRow button {font-size:13px}
+#panel .raidRow button {padding:5px}
 }
