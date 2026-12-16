@@ -132,6 +132,11 @@ $("#expand").onclick = async () => {
   }
 };
 function change(next) {
+  if (hero) {
+    hero.focus = null;
+    if (!["pause", "run", "layout", "guide", "paths"].includes(next))
+      hero.special = null;
+  }
   cancelStrike();
   mode = next;
   keys.clear();
@@ -210,7 +215,7 @@ $("#how").onclick = () =>
 <p><b>Движение</b> — WASD, стрелки или веди пальцем по экрану.</p>
 <p><b>Рывок</b> — пробел по ходу движения, щелчок мышью к цели или кнопка » на экране. Зелёная метка под героем означает готовность. Повторяй рывки через троих каждые 2,5 секунды для серии и дополнительных очков. Пройди сквозь трёх врагов, чтобы сразу повторить рывок и вернуть 1 жизнь (исцеление раз за волну).</p>
 <p><b>Алые искры</b> — собери 10 для взрыва вокруг героя. Враги, побеждённые взрывом искр, не оставляют искр. После второй волны выбери школу удара до конца похода. После каждой волны выбери усиление и восстанови 1 жизнь. Перед боссом вернутся все жизни. Выйди из цветных кругов до удара стихии.</p>
-<p><b>Поручения</b> выдаются автоматически на главу. Следи за счётчиком под таймером. За выполнение сразу получишь 2 нефрита. После босса выбери дар или проклятие, поручение действует при любом выборе.</p><p><b>Особый приём</b> — E или круглая кнопка рядом с рывком. Число показывает секунды до готовности. Описание есть на паузе.</p><p><b>Кицунэ</b> — собери три золотые печати на арене. Лиса будет атаковать ближайшего врага до конца волны.</p><p><b>Пауза</b> — Esc или кнопка Ⅱ.</p></div>`,
+<p><b>Поручения</b> выдаются автоматически на главу. Следи за счётчиком под таймером. За выполнение сразу получишь 2 нефрита. После босса выбери дар или проклятие, поручение действует при любом выборе.</p><p><b>Особый приём</b> — E или круглая кнопка рядом с рывком. Нажми и отпусти для быстрого приёма. Удерживай 0,55 с до сигнала и отпусти для усиленного. Он восстанавливается на 25% дольше. Подробности на паузе.</p><p><b>Кицунэ</b> — собери три золотые печати на арене. Лиса будет атаковать ближайшего врага до конца волны.</p><p><b>Пауза</b> — Esc или кнопка Ⅱ.</p></div>`,
     [
       ["Начать забег", start, "primary"],
       ["Враги", () => guide($("#how").onclick)],
@@ -287,6 +292,11 @@ function pause() {
         arts[hero.kind][0] +
         "</b> · " +
         arts[hero.kind][1] +
+        "<br><b>Держи 0,55 с · " +
+        specials[hero.kind][0] +
+        "</b> · " +
+        specials[hero.kind][1] +
+        " Восстановление на 25% дольше." +
         "<br>" +
         (hero.style
           ? schools[hero.kind][hero.style - 1].join(" · ") + "<br>"
@@ -738,6 +748,10 @@ function showRoster() {
             arts[i][0] +
             ". " +
             arts[i][1] +
+            "<br>Удержание · " +
+            specials[i][0] +
+            ". " +
+            specials[i][1] +
             "</small><strong>" +
             action +
             "</strong></span>",
@@ -1195,7 +1209,7 @@ function crossesDash(e, x, y, h) {
 }
 function dash(a) {
   const h = hero;
-  if (mode !== "run" || h.cd > 0 || h.dash > 0) return;
+  if (mode !== "run" || h.special || h.cd > 0 || h.dash > 0) return;
   let [x, y] = movement();
   if (a !== undefined) {
     x = Math.cos(a);
@@ -1259,7 +1273,10 @@ addEventListener("keydown", (e) => {
   }
   if (mode === "run") {
     keys.add(e.code);
-    if (e.code === "KeyE") technique();
+    if (e.code === "KeyE") {
+      e.preventDefault();
+      beginArt("key");
+    }
     if (e.code === "KeyF") {
       e.preventDefault();
       beginStrike("key");
@@ -2216,12 +2233,20 @@ function paintStrikes() {
 }
 
 function step(dt) {
+  if (hero.special) {
+    if (!advanceSpecial(dt)) {
+      tickEffects(dt);
+      return;
+    }
+    dt *= 0.1;
+  }
   if (freeze > 0) {
     freeze -= dt;
     return;
   }
   if (hero.raid?.boss?.hp <= 0) return beginScene("victory");
   time += dt;
+  tickFocus(dt);
   tickStrike(dt);
   tickArt(dt);
   dailyTick();
@@ -2304,7 +2329,7 @@ function step(dt) {
   if (h.cd > 0 && h.cd <= dt) tone(680, 900, 0.12, 0.028);
   h.cd -= dt;
   h.slow -= dt;
-  let [x, y] = movement();
+  let [x, y] = h.special ? [0, 0] : movement();
   const rushing = h.dash > 0;
   if (rushing) {
     h.dash -= dt;
@@ -2507,6 +2532,10 @@ function step(dt) {
     }
   }
   foes = foes.filter((e) => e.hp > 0);
+  tickEffects(dt);
+  if (h.hp <= 0) beginScene("fallen");
+}
+function tickEffects(dt) {
   for (const f of fx) {
     f.life -= dt;
     if (f.kind === "dot") {
@@ -2515,7 +2544,6 @@ function step(dt) {
     }
   }
   fx = fx.filter((f) => f.life > 0);
-  if (h.hp <= 0) beginScene("fallen");
 }
 
 // Ink silhouettes, paper grain and foliage are drawn once per viewport.
@@ -3054,6 +3082,19 @@ function hud() {
         : "F или ПКМ · удерживай и отпусти для мощной атаки",
     );
   }
+  if (
+    touch &&
+    campaign() &&
+    !chapter &&
+    wave === 2 &&
+    time > 22 &&
+    !hero.artHint &&
+    !hero.recharge &&
+    noticeTime <= 0
+  ) {
+    hero.artHint = true;
+    announce("Приём · нажми быстро или держи до сигнала");
+  }
   if (noticeTime > 0 || seals.length) {
     const msg =
       noticeTime > 0
@@ -3094,7 +3135,7 @@ function hud() {
 function draw() {
   c.setTransform(dpr * S, 0, 0, dpr * S, 0, 0);
   c.save();
-  if (shake > 0 && !quietMotion.matches)
+  if (shake > 0 && !hero.special && !quietMotion.matches)
     c.translate(rnd(-shake, shake), rnd(-shake, shake));
   atmosphere();
   if (eclipse()) {
@@ -3187,7 +3228,7 @@ function draw() {
     ring(hero.x, hero.y, 77 + Math.sin(time * 9) * 5, "#007d68", 4);
     ring(hero.x, hero.y, 70, "#baffdf", 3);
   }
-  warrior(hero);
+  if (!hero.special) warrior(hero);
   for (const s of shots) {
     if (s.hits) projectile(s);
     else {
@@ -3198,6 +3239,8 @@ function draw() {
     }
   }
   for (const f of fx) if (f.kind !== "trail" && f.kind !== "step") paintFx(f);
+  if (hero.special) paintHeroTechnique();
+  else if (hero.focus) paintFocus();
   c.restore();
   hud();
   if (mode === "run") {

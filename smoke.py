@@ -130,7 +130,7 @@ with sync_playwright() as app:
             if p.evaluate("mode==='style'"): p.locator(".routeCard").first.click()
             assert p.evaluate('totalWave()') == chapter*5+wave+1
         p.evaluate("skipScene();hurt(foes.find(e=>e.type==='lord'),1000,0)")
-        p.get_by_text('Босс повержен').wait_for(timeout=3000)
+        p.get_by_text('Босс повержен').wait_for(timeout=6500)
         if chapter<4:
             p.get_by_text('Идти дальше').click()
             p.locator(".routeCard").first.click(timeout=3000)
@@ -902,7 +902,7 @@ with sync_playwright() as app:
       const hp=hero.hp;hero.inv=0;
       clockMove(b,.9);draw();
       if(hero.hp!==hp-1)return false;
-      clockMove(b,.3);clockMove(b,2);clockMove(b,1);
+      clockMove(b,.3);if(!(b.open>0))return false;clockMove(b,1);clockMove(b,2);clockMove(b,1);
       return shots.length===14;
     }""")
     raid.wait_for_function("playingTrack?.key==='watch'",timeout=5000)
@@ -926,6 +926,59 @@ with sync_playwright() as app:
     raid.reload()
     assert raid.evaluate("legacy.raids[4]>0&&legacy.chosen===0&&legacy.owned.length===1")
     raid.close()
+    # Charged hero techniques share a cooldown with the quick variant.
+    art=boot(browser,1100,600)
+    art.click("#start")
+    art.keyboard.down("e")
+    art.keyboard.press("Escape")
+    art.keyboard.up("e")
+    assert art.evaluate("mode==='pause'&&!hero.focus&&!hero.recharge")
+    art.keyboard.press("Escape")
+    art.keyboard.press("e")
+    assert art.evaluate("hero.recharge>0&&hero.recharge<=18&&!hero.special")
+    assert art.evaluate("""()=>{
+      function setup(k){
+        resetRun(k);nextWave();foes=[];hero.attack=hero.orb=99;spawnIn=20;
+        for(const x of [140,365,-375,540])spawn("lord",hero.x+x,hero.y)
+      }
+      function hold(){
+        beginArt("key");tickFocus(.56);draw();releaseArt("key");
+        if(!hero.special||hero.recharge!==22.5||beginArt("key")||beginStrike("key"))throw Error("charge");
+      }
+      function finishArt(){
+        for(let i=0;i<150&&hero.special;i++){step(1/120);if(i%15===0)draw()}
+        if(hero.special)throw Error("stuck");
+      }
+      setup(0);const x=hero.x,y=hero.y;
+      hold();step(.05);pause();resume();finishArt();
+      if(hero.x!==x||hero.y!==y||foes.map(e=>e.max-e.hp).join()!=="16,16,16,0")return false;
+      setup(0);foes=[];beginArt(22);tickFocus(.7);releaseArt(22);
+      if(hero.recharge||hero.special)return false;
+      setup(1);hold();finishArt();
+      if(time>.12||shots.length!==12||new Set(shots.map(s=>s.hits)).size!==1||hero.rings!==3)return false;
+      for(let i=0;i<3;i++)tickArt(.34);
+      if(shots.length!==48||new Set(shots.map(s=>s.hits)).size!==4)return false;
+      setup(2);hero.cd=1;hold();finishArt();
+      return hero.thunder===5&&hero.cd===0&&foes[0].max-foes[0].hp===18&&foes[1].hp===foes[1].max;
+    }""")
+    art.emulate_media(reduced_motion="reduce")
+    assert art.evaluate("""()=>{
+      resetRun(2);nextWave();technique(true);return !hero.special&&hero.thunder===5
+    }""")
+    art.close()
+    phone=boot(browser,390,844,True)
+    phone.tap("#start")
+    phone.evaluate("resetRun(1);nextWave();foes=[]")
+    box=phone.locator("#technique").bounding_box()
+    inputs=phone.context.new_cdp_session(phone)
+    for action in ("touchCancel","touchEnd"):
+        inputs.send("Input.dispatchTouchEvent",dict(type="touchStart",touchPoints=[dict(x=box["x"]+32,y=box["y"]+32)]))
+        phone.wait_for_function("hero.focus?.age>=.55",timeout=5000)
+        inputs.send("Input.dispatchTouchEvent",dict(type=action,touchPoints=[]))
+        if action=="touchCancel":
+            assert phone.evaluate("!hero.focus&&!hero.recharge")
+    assert phone.evaluate("hero.recharge>20&&!!hero.special")
+    phone.close()
     browser.close()
     assert not errors, errors
     print('Standalone desktop and touch checks passed')

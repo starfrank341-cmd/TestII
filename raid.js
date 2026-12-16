@@ -186,6 +186,10 @@ function clockMove(e, dt) {
     announce("Затмение · берегись перекрёстных лучей");
     chime();
   }
+  if (e.open > 0) {
+    e.open -= dt;
+    return;
+  }
   if (dist(hero, e) < e.r + 10) damage("Часовой луны");
   if (e.pulse) {
     const p = e.pulse;
@@ -208,7 +212,13 @@ function clockMove(e, dt) {
           damage("Луч затмения");
       }
     }
-    if (p.left < -0.21) e.pulse = null;
+    if (p.left < -0.21) {
+      e.pulse = null;
+      if (!p.bolts) {
+        e.open = 0.95;
+        label(e.x, e.y - 74, "В атаку!", "#a7ffdf");
+      }
+    }
     return;
   }
   const a = aim(e, hero);
@@ -240,6 +250,10 @@ function clockFace(ctx, e) {
   ctx.save();
   ctx.translate(e.x, e.y);
   oval(ctx, "#09182888", 0, 46, 49, 10);
+  if (e.open > 0) {
+    drawRing(ctx, 0, 0, 77, "#1b2435", 9);
+    drawRing(ctx, 0, 0, 77, "#74ffca", 6, -Math.PI / 2, (TAU * e.open) / 0.95);
+  }
   ctx.rotate(t * 0.64);
   for (let i = 0; i < 12; i++) {
     ctx.rotate(TAU / 12);

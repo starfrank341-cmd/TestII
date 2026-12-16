@@ -92,8 +92,9 @@ function workshop() {
     );
 }
 $("#shop").onclick = workshop;
-function technique() {
-  if (mode !== "run" || hero.recharge > 0) return;
+function technique(charged = false) {
+  if (mode !== "run" || hero.hp <= 0 || hero.special || hero.recharge > 0)
+    return;
   const h = hero;
   h.swing = 0.28;
   h.flourish = flourishDuration[h.kind];
@@ -104,7 +105,8 @@ function technique() {
     h.bloom = true;
   }
   chime();
-  announce(arts[h.kind][0]);
+  if (charged) h.recharge *= 1.25;
+  announce((charged ? specials : arts)[h.kind][0]);
   progressTask("art");
   if (h.star) {
     for (const e of foes
@@ -115,6 +117,10 @@ function technique() {
       hurt(e, 5, 120, true);
     }
   }
+  if (charged) return startSpecial(h);
+  releaseArtPower(h);
+}
+function releaseArtPower(h) {
   if (h.kind === 0) {
     effect("moonCut", h.x, h.y, 0.59);
     shots = shots.filter((s) => s.hits || dist(h, s) > 290);
@@ -159,9 +165,22 @@ function tickArt(dt) {
 const artButton = $("#technique");
 artButton.onpointerdown = (e) => {
   e.preventDefault();
-  technique();
+  if (beginArt(e.pointerId)) artButton.setPointerCapture(e.pointerId);
 };
-artButton.onclick = technique;
+artButton.onpointerup = (e) => {
+  e.preventDefault();
+  releaseArt(e.pointerId);
+};
+artButton.onpointercancel = artButton.onlostpointercapture = (e) => {
+  if (hero?.focus?.source === e.pointerId) hero.focus = null;
+};
+artButton.oncontextmenu = (e) => e.preventDefault();
+artButton.onclick = (e) => {
+  if (e.detail === 0 && !e.pointerType && !hero.focus) technique();
+};
+addEventListener("keyup", (e) => {
+  if (e.code === "KeyE") releaseArt("key");
+});
 function placeArt() {
   const x = parseFloat(boost.style.left) + 42,
     y = parseFloat(boost.style.top) + 42;
@@ -173,14 +192,31 @@ function artHud() {
   const h = hero,
     wait = Math.ceil(h.recharge),
     [name, , color] = arts[h.kind];
-  const value = wait ? wait + " с" : "Готово";
+  const holding = h.focus,
+    full = holding?.age >= chargeTime;
+  const value = wait
+    ? wait + " с"
+    : full
+      ? "Отпусти"
+      : holding
+        ? "Заряд"
+        : "Держи для заряда";
   if (touch) {
-    const label = wait ? String(wait) : "Приём";
+    const label = wait
+      ? String(wait)
+      : full
+        ? "Пуск"
+        : holding
+          ? "Заряд"
+          : "Приём";
     if (artButton.textContent !== label) artButton.textContent = label;
-    artButton.style.setProperty("--art", wait ? "#352825" : color);
+    artButton.style.setProperty(
+      "--art",
+      wait ? "#352825" : full ? "#008266" : color,
+    );
     artButton.ariaLabel = name + " · " + value;
   } else {
-    keyStrip(W - 251, "E", name, value, !wait);
+    keyStrip(W - 251, "E", full ? specials[h.kind][0] : name, value, !wait);
   }
   if (h.thunder > 0) thunderAura(h);
 }

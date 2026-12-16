@@ -1132,7 +1132,7 @@ nav button:hover,
 <button id="shop"><svg viewBox="0 0 24 24"><path d="M12 2L22 12L12 22L2 12ZM12 8L16 12L12 16L8 12Z"/></svg>Талисманы</button><button id="how"><svg><use href="#book"/></svg>Как играть</button>
 <button id="scores"><svg><use href="#cup"/></svg>Альбом · Рекорды</button>
 <button id="dojo"><svg viewBox="0 0 24 24"><path d="M2 4Q12 7 22 4M4 10H20M8 6L6 21M16 6L18 21M12 6V10"/></svg>Тренировка</button><button id="profile"><svg viewBox="0 0 24 24"><path d="M3 8H20L16 4M21 16H4L8 20"/></svg>Перенос прогресса</button></div></main>
-<footer>Версия 9.0</footer>
+<footer>Версия 9.1</footer>
 <nav>
 <button id="music" aria-label="Музыка" title="Музыка"><svg viewBox="0 0 24 24"><path d="M9 17V6L20 3V15M9 10L20 7"/><g fill="currentColor"><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/></g><path class="off" d="M3 3L22 22" stroke-width="3"/></svg></button>
 <button id="audio" aria-label="Звуки боя" title="Звуки боя"><svg><use href="#sound"/></svg></button>
@@ -4031,7 +4031,13 @@ function cancelStrike() {
   strikePress = null;
 }
 function beginStrike(source, point) {
-  if (mode !== "run" || hero.hp <= 0 || hero.strikeCD > 0 || strikePress)
+  if (
+    mode !== "run" ||
+    hero.hp <= 0 ||
+    hero.special ||
+    hero.strikeCD > 0 ||
+    strikePress
+  )
     return false;
   strikePress = { source, start: point, angle: null, age: 0 };
   return true;
@@ -4052,7 +4058,8 @@ function releaseStrike(source) {
   const charged = strikePress.age >= chargeTime,
     angle = strikeAngle();
   cancelStrike();
-  if (mode !== "run" || hero.hp <= 0 || hero.strikeCD > 0) return;
+  if (mode !== "run" || hero.hp <= 0 || hero.special || hero.strikeCD > 0)
+    return;
   const boost = hero.strikeCombo > 0;
   if (!manualCombat(hero, angle, charged, boost, foes)) {
     label(hero.x, hero.y - 70, "Нет цели");
@@ -4502,6 +4509,10 @@ function clockMove(e, dt) {
     announce("Затмение · берегись перекрёстных лучей");
     chime();
   }
+  if (e.open > 0) {
+    e.open -= dt;
+    return;
+  }
   if (dist(hero, e) < e.r + 10) damage("Часовой луны");
   if (e.pulse) {
     const p = e.pulse;
@@ -4524,7 +4535,13 @@ function clockMove(e, dt) {
           damage("Луч затмения");
       }
     }
-    if (p.left < -0.21) e.pulse = null;
+    if (p.left < -0.21) {
+      e.pulse = null;
+      if (!p.bolts) {
+        e.open = 0.95;
+        label(e.x, e.y - 74, "В атаку!", "#a7ffdf");
+      }
+    }
     return;
   }
   const a = aim(e, hero);
@@ -4556,6 +4573,10 @@ function clockFace(ctx, e) {
   ctx.save();
   ctx.translate(e.x, e.y);
   oval(ctx, "#09182888", 0, 46, 49, 10);
+  if (e.open > 0) {
+    drawRing(ctx, 0, 0, 77, "#1b2435", 9);
+    drawRing(ctx, 0, 0, 77, "#74ffca", 6, -Math.PI / 2, (TAU * e.open) / 0.95);
+  }
   ctx.rotate(t * 0.64);
   for (let i = 0; i < 12; i++) {
     ctx.rotate(TAU / 12);
@@ -4784,6 +4805,268 @@ function paintNight() {
   }
 }
 </script><script>"use strict";
+const specials = [
+  [
+    "Алый след",
+    "Ронин бьёт каждого врага в радиусе 460 один раз на 16 и возвращается. Снаряды остаются.",
+  ],
+  [
+    "Танец звёзд",
+    "Ая замедляет время, выпускает дополнительное кольцо сфер, затем три обычных.",
+  ],
+  [
+    "Гром с небес",
+    "Молния бьёт всех рядом на 8, затем Рэн запускает Грозовой шаг.",
+  ],
+];
+function beginArt(source) {
+  if (
+    mode !== "run" ||
+    hero.hp <= 0 ||
+    hero.recharge > 0 ||
+    hero.focus ||
+    hero.special
+  )
+    return false;
+  hero.focus = { age: 0, source };
+  return true;
+}
+function tickFocus(dt) {
+  const f = hero.focus;
+  if (!f) return;
+  const before = f.age;
+  f.age = Math.min(chargeTime, f.age + dt);
+  if (before < chargeTime && f.age === chargeTime)
+    tone(520, 1150, 0.19, 0.055, "sine");
+}
+function releaseArt(source) {
+  if (hero?.focus?.source !== source) return;
+  const charged = hero.focus.age >= chargeTime;
+  hero.focus = null;
+  if (charged && !hero.kind && !foes.some(inReach)) {
+    label(hero.x, hero.y - 72, "Нет цели");
+    return;
+  }
+  technique(charged);
+}
+function inReach(e) {
+  return e.hp > 0 && dist(e, hero) <= 460 + e.r;
+}
+function startSpecial(h) {
+  cancelStrike();
+  shake = 0;
+  h.flourish = h.swing = 0;
+  const s = (h.special = {
+    age: 0,
+    duration: [0.9, 1.08, 0.82][h.kind],
+    hits: 0,
+  });
+  if (!h.kind) {
+    // Fixed targets, nearest next. The real hero stays at the return point.
+    const pool = foes.filter(inReach);
+    s.path = [];
+    let prev = h;
+    while (pool.length) {
+      const e = closestStrikeTarget(prev, pool);
+      s.path.push({ e, face: prev.x <= e.x ? 1 : -1 });
+      pool.splice(pool.indexOf(e), 1);
+      prev = e;
+    }
+    s.duration = Math.min(1.12, 0.42 + 0.115 * s.path.length);
+  }
+  if (h.kind === 1) {
+    h.inv = Math.max(h.inv, 0.36);
+    s.orbs = new Set();
+  }
+  if (quietMotion.matches) advanceSpecial(s.duration);
+}
+// The choreography clock keeps running while the world is stopped or slowed.
+function advanceSpecial(dt) {
+  const h = hero,
+    s = h.special;
+  s.age += dt;
+  const t = s.age / s.duration;
+  if (!h.kind) {
+    const n = s.path.length;
+    while (s.hits < n && t >= ((s.hits + 0.48) * 0.8) / n) {
+      const { e } = s.path[s.hits++];
+      hurt(e, 16, 160, true);
+      if (s.hits <= 6) tone(550 + s.hits * 90, 85, 0.11, 0.036, "triangle");
+    }
+  } else if (h.kind === 1) {
+    while (s.hits < 12 && t >= (s.hits + 1) / 15) {
+      const a = (TAU * s.hits++) / 12;
+      shots.push({
+        x: h.x,
+        y: h.y,
+        vx: 540 * Math.cos(a),
+        vy: 540 * Math.sin(a),
+        hits: s.orbs,
+        spirit: true,
+        star: true,
+        power: 6,
+      });
+      if (s.hits % 3 === 0) tone(420 + s.hits * 40, 940, 0.2, 0.025);
+    }
+  } else if (t >= 0.47 && !s.hits) {
+    s.hits = 1;
+    tone(138, 35, 0.4, 0.14, "triangle");
+    for (const e of foes) if (dist(e, h) <= 250 + e.r) hurt(e, 8, 145, true);
+  }
+  if (h.kind !== 1) foes = foes.filter((e) => e.hp > 0);
+  if (t >= 1) {
+    h.special = null;
+    h.inv = Math.max(h.inv, 0.3);
+    if (h.kind) releaseArtPower(h);
+    else burst(h.x, h.y, "#ffbf63", 16);
+    return false;
+  }
+  return h.kind === 1;
+}
+function paintFocus() {
+  const h = hero,
+    p = h.focus.age / chargeTime,
+    ready = p >= 1;
+  c.save();
+  c.translate(h.x, h.y);
+  const tint = ready ? "#77ffda" : "#ffce64";
+  ring(0, 0, 66, "#241522", 9);
+  ring(0, 0, 66, tint, 6, -Math.PI / 2, TAU * p);
+  if (ready) {
+    if (h.kind !== 1) ring(0, 0, h.kind ? 250 : 460, "#ffedb18a", 3);
+    if (!h.kind)
+      for (const e of foes.filter(inReach))
+        diamond(e.x - h.x, e.y - h.y - e.r - 27, 8, "#ffda6d");
+    const y = h.y > 193 ? -100 : 98;
+    c.translate(clamp(h.x, 136, W - 136) - h.x, 0);
+    strip(-132, y - 17, 264, 34);
+    text(specials[h.kind][0] + " · отпусти", 0, y, 16, tint);
+  }
+  c.restore();
+}
+function paintHeroTechnique() {
+  const h = hero,
+    s = h.special,
+    t = s.age / s.duration;
+  c.save();
+  c.fillStyle = ["#200c20", "#001d35", "#1b0934"][h.kind];
+  c.globalAlpha = 0.48 * Math.sin(Math.PI * t);
+  c.fillRect(0, 0, W, H);
+  c.globalAlpha = 1;
+  if (!h.kind) paintRush(s, t);
+  if (h.kind === 1) paintDance(t);
+  if (h.kind === 2) paintThunder(t);
+  c.restore();
+}
+function paintRush(s, t) {
+  const n = s.path.length,
+    phase = (t * n) / 0.8,
+    i = Math.floor(phase),
+    u = phase - i;
+  const at = (j) => (j < 0 || j >= n ? hero : s.path[j].e);
+  const current = at(i),
+    face = s.path[i]?.face || hero.face;
+  ring(hero.x, hero.y, 39, "#ffb25d", 3);
+  for (let j = 0; j < Math.min(n, i + 1); j++) {
+    const e = at(j),
+      prev = at(j - 1);
+    c.globalAlpha = Math.max(0.08, 1 - (phase - j) * 0.44);
+    line(c, "#a01421", 8, prev.x, prev.y, e.x, e.y);
+    line(c, "#fff1c1", 2, prev.x, prev.y, e.x, e.y);
+    if (j < s.hits) {
+      const v = s.path[j].face;
+      line(c, "#c42017", 14, e.x - v * 62, e.y + 43, e.x + v * 67, e.y - 50);
+      line(c, "#fff5b4", 5, e.x - v * 62, e.y + 43, e.x + v * 67, e.y - 50);
+    }
+  }
+  c.globalAlpha = 1;
+  if (i >= n) {
+    line(c, "#ffca73", 4, at(n - 1).x, at(n - 1).y, hero.x, hero.y);
+    warrior(hero);
+    return;
+  }
+  const x = current.x + face * (u - 0.5) * 100;
+  for (let j = 2; j >= 0; j--) {
+    c.save();
+    c.globalAlpha = j ? 0.19 : 1;
+    c.translate(x - j * 20 * face, current.y);
+    c.scale(face, 1);
+    perform(c, 0, 90, 25, "strike", u, i % 2 === 1);
+    c.restore();
+  }
+  ring(current.x, current.y, 64, "#ffdd9b", 5, u * 4, 2.4);
+}
+function paintDance(t) {
+  const a = t * TAU * 2,
+    lift = Math.sin(t * Math.PI);
+  c.translate(hero.x, hero.y);
+  for (let layer = 0; layer <= 1; layer++) {
+    for (let j = 0; j < 12; j++) {
+      const b = a + (j * TAU) / 12,
+        front = Math.sin(b) > 0;
+      if (front !== !!layer || t < (j + 1) / 15) continue;
+      const r = 64 + 90 * lift,
+        x = r * Math.cos(b),
+        y = r * 0.48 * Math.sin(b) - lift * 31;
+      line(
+        c,
+        "#6ffff7aa",
+        4,
+        x,
+        y,
+        r * Math.cos(b - 0.25),
+        r * 0.48 * Math.sin(b - 0.25) - lift * 31,
+      );
+      oval(c, "#093958", x, y, 13);
+      oval(c, "#2ce5ff", x, y, 10);
+      oval(c, "#edffff", x - 2, y - 2, 6);
+    }
+    if (!layer) {
+      oval(c, "#14273a77", 0, 26, 38, 10);
+      c.save();
+      c.translate(0, -lift * 27);
+      c.scale(
+        Math.sign(Math.cos(a)) * (0.48 + 0.52 * Math.abs(Math.cos(a))),
+        1,
+      );
+      perform(c, 1, 93, 26, "skill", t);
+      c.restore();
+    }
+  }
+}
+function paintThunder(t) {
+  c.translate(hero.x, hero.y);
+  const p = clamp((t - 0.47) / 0.53, 0, 1);
+  for (let j = 0; j < 3; j++) {
+    const points = [];
+    for (let k = 0; k <= 14; k++) {
+      const x =
+        (14 - k) * (j - 1) * 6 +
+        Math.sin(k * 17 + j + t * 25) * 18 * Math.sin((k * Math.PI) / 14);
+      points.push(
+        x,
+        -hero.y + (((hero.y - 22) * k) / 14) * Math.min(1, t / 0.47),
+      );
+    }
+    c.globalAlpha = 1 - p;
+    line(c, "#6410c4", 16, ...points);
+    line(c, "#cda2ff", 8, ...points);
+    line(c, "#fff", 3, ...points);
+  }
+  if (p > 0) {
+    const r = 250 * Math.sqrt(p);
+    ring(0, 0, r, "#b86fff", 17);
+    ring(0, 0, r, "#fff4ff", 5);
+    for (let i = 0; i < 12; i++) {
+      c.rotate(TAU / 12);
+      line(c, "#eabaff", 4, r * 0.58, 0, r * 0.76, 12, r * 0.79, -5, r, 0);
+    }
+  }
+  c.globalAlpha = 1;
+  c.scale(hero.face, 1);
+  perform(c, 2, 94, 29, "skill", t);
+}
+</script><script>"use strict";
 // Keep the game in landscape even when the browser locks the display upright.
 let rotated, viewWidth, viewHeight;
 function measureView() {
@@ -4917,6 +5200,11 @@ $("#expand").onclick = async () => {
   }
 };
 function change(next) {
+  if (hero) {
+    hero.focus = null;
+    if (!["pause", "run", "layout", "guide", "paths"].includes(next))
+      hero.special = null;
+  }
   cancelStrike();
   mode = next;
   keys.clear();
@@ -4995,7 +5283,7 @@ $("#how").onclick = () =>
 <p><b>Движение</b> — WASD, стрелки или веди пальцем по экрану.</p>
 <p><b>Рывок</b> — пробел по ходу движения, щелчок мышью к цели или кнопка » на экране. Зелёная метка под героем означает готовность. Повторяй рывки через троих каждые 2,5 секунды для серии и дополнительных очков. Пройди сквозь трёх врагов, чтобы сразу повторить рывок и вернуть 1 жизнь (исцеление раз за волну).</p>
 <p><b>Алые искры</b> — собери 10 для взрыва вокруг героя. Враги, побеждённые взрывом искр, не оставляют искр. После второй волны выбери школу удара до конца похода. После каждой волны выбери усиление и восстанови 1 жизнь. Перед боссом вернутся все жизни. Выйди из цветных кругов до удара стихии.</p>
-<p><b>Поручения</b> выдаются автоматически на главу. Следи за счётчиком под таймером. За выполнение сразу получишь 2 нефрита. После босса выбери дар или проклятие, поручение действует при любом выборе.</p><p><b>Особый приём</b> — E или круглая кнопка рядом с рывком. Число показывает секунды до готовности. Описание есть на паузе.</p><p><b>Кицунэ</b> — собери три золотые печати на арене. Лиса будет атаковать ближайшего врага до конца волны.</p><p><b>Пауза</b> — Esc или кнопка Ⅱ.</p></div>`,
+<p><b>Поручения</b> выдаются автоматически на главу. Следи за счётчиком под таймером. За выполнение сразу получишь 2 нефрита. После босса выбери дар или проклятие, поручение действует при любом выборе.</p><p><b>Особый приём</b> — E или круглая кнопка рядом с рывком. Нажми и отпусти для быстрого приёма. Удерживай 0,55 с до сигнала и отпусти для усиленного. Он восстанавливается на 25% дольше. Подробности на паузе.</p><p><b>Кицунэ</b> — собери три золотые печати на арене. Лиса будет атаковать ближайшего врага до конца волны.</p><p><b>Пауза</b> — Esc или кнопка Ⅱ.</p></div>`,
     [
       ["Начать забег", start, "primary"],
       ["Враги", () => guide($("#how").onclick)],
@@ -5072,6 +5360,11 @@ function pause() {
         arts[hero.kind][0] +
         "</b> · " +
         arts[hero.kind][1] +
+        "<br><b>Держи 0,55 с · " +
+        specials[hero.kind][0] +
+        "</b> · " +
+        specials[hero.kind][1] +
+        " Восстановление на 25% дольше." +
         "<br>" +
         (hero.style
           ? schools[hero.kind][hero.style - 1].join(" · ") + "<br>"
@@ -5523,6 +5816,10 @@ function showRoster() {
             arts[i][0] +
             ". " +
             arts[i][1] +
+            "<br>Удержание · " +
+            specials[i][0] +
+            ". " +
+            specials[i][1] +
             "</small><strong>" +
             action +
             "</strong></span>",
@@ -5980,7 +6277,7 @@ function crossesDash(e, x, y, h) {
 }
 function dash(a) {
   const h = hero;
-  if (mode !== "run" || h.cd > 0 || h.dash > 0) return;
+  if (mode !== "run" || h.special || h.cd > 0 || h.dash > 0) return;
   let [x, y] = movement();
   if (a !== undefined) {
     x = Math.cos(a);
@@ -6044,7 +6341,10 @@ addEventListener("keydown", (e) => {
   }
   if (mode === "run") {
     keys.add(e.code);
-    if (e.code === "KeyE") technique();
+    if (e.code === "KeyE") {
+      e.preventDefault();
+      beginArt("key");
+    }
     if (e.code === "KeyF") {
       e.preventDefault();
       beginStrike("key");
@@ -7001,12 +7301,20 @@ function paintStrikes() {
 }
 
 function step(dt) {
+  if (hero.special) {
+    if (!advanceSpecial(dt)) {
+      tickEffects(dt);
+      return;
+    }
+    dt *= 0.1;
+  }
   if (freeze > 0) {
     freeze -= dt;
     return;
   }
   if (hero.raid?.boss?.hp <= 0) return beginScene("victory");
   time += dt;
+  tickFocus(dt);
   tickStrike(dt);
   tickArt(dt);
   dailyTick();
@@ -7089,7 +7397,7 @@ function step(dt) {
   if (h.cd > 0 && h.cd <= dt) tone(680, 900, 0.12, 0.028);
   h.cd -= dt;
   h.slow -= dt;
-  let [x, y] = movement();
+  let [x, y] = h.special ? [0, 0] : movement();
   const rushing = h.dash > 0;
   if (rushing) {
     h.dash -= dt;
@@ -7292,6 +7600,10 @@ function step(dt) {
     }
   }
   foes = foes.filter((e) => e.hp > 0);
+  tickEffects(dt);
+  if (h.hp <= 0) beginScene("fallen");
+}
+function tickEffects(dt) {
   for (const f of fx) {
     f.life -= dt;
     if (f.kind === "dot") {
@@ -7300,7 +7612,6 @@ function step(dt) {
     }
   }
   fx = fx.filter((f) => f.life > 0);
-  if (h.hp <= 0) beginScene("fallen");
 }
 
 // Ink silhouettes, paper grain and foliage are drawn once per viewport.
@@ -7839,6 +8150,19 @@ function hud() {
         : "F или ПКМ · удерживай и отпусти для мощной атаки",
     );
   }
+  if (
+    touch &&
+    campaign() &&
+    !chapter &&
+    wave === 2 &&
+    time > 22 &&
+    !hero.artHint &&
+    !hero.recharge &&
+    noticeTime <= 0
+  ) {
+    hero.artHint = true;
+    announce("Приём · нажми быстро или держи до сигнала");
+  }
   if (noticeTime > 0 || seals.length) {
     const msg =
       noticeTime > 0
@@ -7879,7 +8203,7 @@ function hud() {
 function draw() {
   c.setTransform(dpr * S, 0, 0, dpr * S, 0, 0);
   c.save();
-  if (shake > 0 && !quietMotion.matches)
+  if (shake > 0 && !hero.special && !quietMotion.matches)
     c.translate(rnd(-shake, shake), rnd(-shake, shake));
   atmosphere();
   if (eclipse()) {
@@ -7972,7 +8296,7 @@ function draw() {
     ring(hero.x, hero.y, 77 + Math.sin(time * 9) * 5, "#007d68", 4);
     ring(hero.x, hero.y, 70, "#baffdf", 3);
   }
-  warrior(hero);
+  if (!hero.special) warrior(hero);
   for (const s of shots) {
     if (s.hits) projectile(s);
     else {
@@ -7983,6 +8307,8 @@ function draw() {
     }
   }
   for (const f of fx) if (f.kind !== "trail" && f.kind !== "step") paintFx(f);
+  if (hero.special) paintHeroTechnique();
+  else if (hero.focus) paintFocus();
   c.restore();
   hud();
   if (mode === "run") {
@@ -8462,8 +8788,9 @@ function workshop() {
     );
 }
 $("#shop").onclick = workshop;
-function technique() {
-  if (mode !== "run" || hero.recharge > 0) return;
+function technique(charged = false) {
+  if (mode !== "run" || hero.hp <= 0 || hero.special || hero.recharge > 0)
+    return;
   const h = hero;
   h.swing = 0.28;
   h.flourish = flourishDuration[h.kind];
@@ -8474,7 +8801,8 @@ function technique() {
     h.bloom = true;
   }
   chime();
-  announce(arts[h.kind][0]);
+  if (charged) h.recharge *= 1.25;
+  announce((charged ? specials : arts)[h.kind][0]);
   progressTask("art");
   if (h.star) {
     for (const e of foes
@@ -8485,6 +8813,10 @@ function technique() {
       hurt(e, 5, 120, true);
     }
   }
+  if (charged) return startSpecial(h);
+  releaseArtPower(h);
+}
+function releaseArtPower(h) {
   if (h.kind === 0) {
     effect("moonCut", h.x, h.y, 0.59);
     shots = shots.filter((s) => s.hits || dist(h, s) > 290);
@@ -8529,9 +8861,22 @@ function tickArt(dt) {
 const artButton = $("#technique");
 artButton.onpointerdown = (e) => {
   e.preventDefault();
-  technique();
+  if (beginArt(e.pointerId)) artButton.setPointerCapture(e.pointerId);
 };
-artButton.onclick = technique;
+artButton.onpointerup = (e) => {
+  e.preventDefault();
+  releaseArt(e.pointerId);
+};
+artButton.onpointercancel = artButton.onlostpointercapture = (e) => {
+  if (hero?.focus?.source === e.pointerId) hero.focus = null;
+};
+artButton.oncontextmenu = (e) => e.preventDefault();
+artButton.onclick = (e) => {
+  if (e.detail === 0 && !e.pointerType && !hero.focus) technique();
+};
+addEventListener("keyup", (e) => {
+  if (e.code === "KeyE") releaseArt("key");
+});
 function placeArt() {
   const x = parseFloat(boost.style.left) + 42,
     y = parseFloat(boost.style.top) + 42;
@@ -8543,14 +8888,31 @@ function artHud() {
   const h = hero,
     wait = Math.ceil(h.recharge),
     [name, , color] = arts[h.kind];
-  const value = wait ? wait + " с" : "Готово";
+  const holding = h.focus,
+    full = holding?.age >= chargeTime;
+  const value = wait
+    ? wait + " с"
+    : full
+      ? "Отпусти"
+      : holding
+        ? "Заряд"
+        : "Держи для заряда";
   if (touch) {
-    const label = wait ? String(wait) : "Приём";
+    const label = wait
+      ? String(wait)
+      : full
+        ? "Пуск"
+        : holding
+          ? "Заряд"
+          : "Приём";
     if (artButton.textContent !== label) artButton.textContent = label;
-    artButton.style.setProperty("--art", wait ? "#352825" : color);
+    artButton.style.setProperty(
+      "--art",
+      wait ? "#352825" : full ? "#008266" : color,
+    );
     artButton.ariaLabel = name + " · " + value;
   } else {
-    keyStrip(W - 251, "E", name, value, !wait);
+    keyStrip(W - 251, "E", full ? specials[h.kind][0] : name, value, !wait);
   }
   if (h.thunder > 0) thunderAura(h);
 }

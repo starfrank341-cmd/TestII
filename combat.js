@@ -127,7 +127,13 @@ function cancelStrike() {
   strikePress = null;
 }
 function beginStrike(source, point) {
-  if (mode !== "run" || hero.hp <= 0 || hero.strikeCD > 0 || strikePress)
+  if (
+    mode !== "run" ||
+    hero.hp <= 0 ||
+    hero.special ||
+    hero.strikeCD > 0 ||
+    strikePress
+  )
     return false;
   strikePress = { source, start: point, angle: null, age: 0 };
   return true;
@@ -148,7 +154,8 @@ function releaseStrike(source) {
   const charged = strikePress.age >= chargeTime,
     angle = strikeAngle();
   cancelStrike();
-  if (mode !== "run" || hero.hp <= 0 || hero.strikeCD > 0) return;
+  if (mode !== "run" || hero.hp <= 0 || hero.special || hero.strikeCD > 0)
+    return;
   const boost = hero.strikeCombo > 0;
   if (!manualCombat(hero, angle, charged, boost, foes)) {
     label(hero.x, hero.y - 70, "Нет цели");
