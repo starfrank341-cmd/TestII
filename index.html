@@ -7,7 +7,11 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23c32612'/%3E%3Cpath d='M1 18L15 7L31 18H21L25 29H7L11 18Z'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="loading">
+<div id="prelude" role="status">
+ <div><svg viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="44" fill="#b52d1a" stroke="none"/><path d="M5 53L46 24L92 53L70 50L60 66L56 80L40 80L31 52Z" fill="#201513" stroke="none"/><path d="M14 49L47 28L72 42M34 52L46 55L65 50" stroke="#ffe0a2" stroke-width="2"/></svg><b>Алый ронин</b>
+ <span id="loadText">Загрузка…</span><button hidden id="reload" onclick="location.reload()">Попробовать снова</button></div>
+</div>
 <svg style="display:none" xmlns="http://www.w3.org/2000/svg">
 <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="M5 3L21 12L5 21Z"/></symbol>
 <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5V20Q7 18 12 21Q17 18 22 20V5Q17 3 12 6V21"/></symbol>
@@ -32,16 +36,45 @@
 <img hidden id="lands" src="art/lands.webp" alt="">
 <img hidden id="march" src="art/march.webp" alt="">
 <img hidden id="kitsune" src="art/kitsune.webp" alt="">
+<img hidden id="islands" src="art/islands.webp" alt="">
+<img hidden id="wardance" src="art/wardance.webp" alt="">
+<img hidden id="wardens" src="art/wardens.webp" alt="">
+<img hidden id="gear" src="art/gear.webp" alt="">
+<img hidden id="tanuki" src="art/tanuki.webp" alt="">
 <canvas id="field"></canvas>
 <main id="menu">
-<h1><img src="art/title.webp" alt="Алый ронин"><span aria-hidden="true">浪<br>人</span></h1>
-<button class="primary" id="start"><svg><use href="#play"/></svg>Начать забег</button>
-<button id="continue" hidden></button>
-<div class="nights"><button id="raid">Ночной рейд</button><button id="daily">Лунный дозор</button></div><div class="menuGrid"><button id="pick"><svg viewBox="0 0 24 24"><path d="M3 19Q4 14 12 14T21 19M12 12a4 4 0 1 0 0-8a4 4 0 1 0 0 8"/></svg>Герои</button>
-<button id="shop"><svg viewBox="0 0 24 24"><path d="M12 2L22 12L12 22L2 12ZM12 8L16 12L12 16L8 12Z"/></svg>Талисманы</button><button id="how"><svg><use href="#book"/></svg>Как играть</button>
-<button id="scores"><svg><use href="#cup"/></svg>Альбом · Рекорды</button>
-<button id="dojo"><svg viewBox="0 0 24 24"><path d="M2 4Q12 7 22 4M4 10H20M8 6L6 21M16 6L18 21M12 6V10"/></svg>Тренировка</button><button id="profile"><svg viewBox="0 0 24 24"><path d="M3 8H20L16 4M21 16H4L8 20"/></svg>Перенос прогресса</button></div></main>
-<footer>Версия 9.1</footer>
+  <div class="topLine">
+    <button id="pick" aria-label="Герои и облики">
+      <canvas width="144" height="144" id="portrait"></canvas>
+      <span class="player"><span id="who"></span><i class="xpBar"><i></i></i></span>
+      <svg viewBox="0 0 24 24"><path d="M7 5L14 12L7 19"/></svg>
+    </button>
+    <button id="shop" aria-label="Талисманы и нефрит">
+      <svg viewBox="0 0 26 26"><path fill="#40c69f" stroke="#ffe0a2" d="M13 1L24 13L13 25L2 13Z"/><path fill="#075a50" stroke="none" d="M2 13L13 17L24 13L13 25Z"/><path fill="#eaffce" stroke="none" d="M5 13L13 3L10 12Z"/></svg>
+      <span><b id="balance"></b>Талисманы</span>
+      <svg viewBox="0 0 24 24"><path d="M6 12H18M12 6V18"/></svg>
+    </button>
+  </div>
+  <div class="launch">
+    <h1><img src="art/title.webp" alt="Алый ронин"><span aria-hidden="true">浪<br>人</span></h1>
+    <button id="continue" class="primary" hidden></button>
+    <button class="primary" id="start"><svg><use href="#play"/></svg><span>В поход</span></button>
+    <button id="islandTrip">
+      <svg viewBox="0 0 32 32"><path d="M16 3V24M17 5L28 19H17ZM13 9L5 19H13ZM2 23H30L26 27H6ZM2 30Q5 28 9 30T16 30T23 30T30 30"/></svg>
+      Острова <span></span>
+    </button>
+  </div>
+  <button id="nextGoal"></button>
+  <div class="dock" aria-label="Разделы игры">
+    <button id="gearMenu"><svg viewBox="0 0 32 32"><path d="M8 5L26 23M4 3L9 4L24 19L20 23L5 8ZM17 26L26 17M24 23L29 28M22 25L27 30M19 11L26 4L30 3L29 8L22 15M6 17L15 26M4 29L10 23M14 19L11 22"/></svg>Снаряжение</button>
+    <button id="mapMenu"><svg viewBox="0 0 32 32"><path d="M2 7L11 3L21 7L30 3V25L21 29L11 25L2 29ZM11 4V25M21 7V28M5 21L11 16L18 19L27 12"/><circle cx="26" cy="12" r="2"/></svg>Карта</button>
+    <button id="modes"><svg viewBox="0 0 32 32"><path d="M3 4Q16 9 29 4L27 8H5ZM3 14H29M10 9L7 29M22 9L25 29M16 9V14M4 29H11M21 29H28M16 18L19 22L16 26L13 22Z"/></svg>Испытания</button>
+    <button id="scores"><svg><use href="#cup"/></svg>Рекорды</button>
+    <button id="how"><svg><use href="#book"/></svg>Как играть</button>
+    <button id="profile"><svg viewBox="0 0 32 32"><path d="M6 13V4H23L27 8V13M6 25V29H27V25M10 4V12H21V4M2 18H26L22 14M30 22H6L10 26"/></svg>Перенос</button>
+  </div>
+</main>
+<footer>10.0</footer>
 <nav>
 <button id="music" aria-label="Музыка" title="Музыка"><svg viewBox="0 0 24 24"><path d="M9 17V6L20 3V15M9 10L20 7"/><g fill="currentColor"><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/></g><path class="off" d="M3 3L22 22" stroke-width="3"/></svg></button>
 <button id="audio" aria-label="Звуки боя" title="Звуки боя"><svg><use href="#sound"/></svg></button>
@@ -51,5 +84,20 @@
 <button hidden id="strikeButton" aria-label="Удар">Удар</button><button hidden id="technique" aria-label="Особый приём"></button><button id="boost" aria-label="Рывок" hidden><svg><use href="#dash"/></svg><span></span></button>
 <div id="arrange" hidden>Перетащи кнопку рывка<div><button id="defaultPos">Сбросить</button><button id="done">Готово</button></div></div>
 <div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true"></section></div>
-<script src="spirits.js"></script><script src="interface.js"></script><script src="waves.js"></script><script src="costumes.js"></script><script src="heroes.js"></script><script src="motion.js"></script><script src="pilgrimage.js"></script><script src="guardians.js"></script><script src="crossroads.js"></script><script src="combat.js"></script><script src="raid.js"></script><script src="special.js"></script><script src="game.js"></script><script src="soundtrack.js"></script><script src="magic.js"></script><script src="journey.js"></script>
+<script>
+window.addEventListener("load",function(){
+  var broken = Array.prototype.some.call(document.images,function(img){return !img.naturalWidth;});
+  if (broken || typeof refreshMenu!=="function" || typeof syncMusic!=="function" || typeof androidBack!=="function"){
+    document.getElementById("loadText").textContent="Не все файлы игры загрузились.";
+    document.getElementById("reload").hidden=false;
+    return;
+  }
+  refreshMenu();
+  document.body.classList.remove("loading");
+  document.getElementById("prelude").hidden=true;
+});
+</script>
+<script src="forge.js"></script><script src="islands.js"></script><script src="spirits.js"></script><script src="interface.js"></script><script src="waves.js"></script><script src="costumes.js"></script><script src="heroes.js"></script><script src="motion.js"></script><script src="pilgrimage.js"></script><script src="guardians.js"></script><script src="crossroads.js"></script><script src="combat.js"></script><script src="raid.js"></script><script src="special.js"></script><script src="game.js"></script><script src="soundtrack.js"></script><script src="magic.js"></script><script src="journey.js"></script>
+<script src="device.js"></script>
+<script src="menu.js"></script>
 </body></html>

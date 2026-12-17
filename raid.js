@@ -56,7 +56,6 @@ function raidMenu(kind = legacy.chosen, hard = false) {
           i < 3 ? raidMenu(i, hard) : raidMenu(kind, i === 4)),
     );
 }
-document.getElementById("raid").onclick = () => raidMenu();
 function startRaid(kind, style, hard) {
   resetRun(kind);
   hero.charm = hero.relic = -1;
@@ -76,11 +75,12 @@ function endRaid(win, reason) {
   const prize = win && !prev ? (r.hard ? 3 : 2) : 0;
   let detail = win ? medal(elapsed) + " · " + raidTime(elapsed) : raidGoal();
   if (win && (!prev || elapsed < prev)) {
-    legacy.raids ??= Array(6).fill(0);
+    legacy.raids = legacy.raids ?? Array(6).fill(0);
     legacy.raids[slot] = elapsed;
     legacy.jade += prize;
+    if (prize) earnXp(15);
     saveLegacy();
-    detail += prize ? " · +" + prize + " ◆" : " · Новый рекорд";
+    detail += prize ? " · +" + prize + " ◆ · +15 опыта" : " · Новый рекорд";
     if (!persistent) detail += " · Запись недоступна";
   } else if (prev) detail += " · Рекорд " + raidTime(prev);
   dialog(
@@ -141,7 +141,7 @@ function raidTick(dt) {
           ["hunter", 0.6, 0.79],
         ]) {
           spawn(type, x * W, y * H);
-          const e = foes.at(-1);
+          const e = foes[foes.length - 1];
           e.elite = true;
           e.points *= 3;
           e.r *= 1.22;
@@ -153,7 +153,7 @@ function raidTick(dt) {
     }
   } else if (!r.boss && r.guards.every((e) => e.hp <= 0)) {
     spawn("lord", hero.x < W / 2 ? W * 0.73 : W * 0.27, H * 0.46);
-    const b = (r.boss = foes.at(-1));
+    const b = (r.boss = foes[foes.length - 1]);
     b.clockwork = true;
     b.hp = b.max = r.hard ? 255 : 170;
     b.wait = 1.6;
@@ -171,7 +171,7 @@ function raidTick(dt) {
         ? ["wisp", "hunter", "wisp", "monk"]
         : ["wisp", "hunter", "brute", "wisp", "monk", "guard"];
       spawn(pack[r.round++ % pack.length]);
-      if (r.hard) foes.at(-1).v *= 1.25;
+      if (r.hard) foes[foes.length - 1].v *= 1.25;
       if (!r.boss) spawn("wisp");
     }
   }

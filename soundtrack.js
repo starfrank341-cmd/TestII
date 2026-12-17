@@ -7,9 +7,30 @@ const areaThemes = [
     "grove",
     "pier",
     "garden",
+    "mills",
+    "geode",
+    "palace",
   ],
-  bossThemes = ["gate", "tengu", "fox", "eclipse", "dragon", "tide", "spring"];
+  bossThemes = [
+    "gate",
+    "tengu",
+    "fox",
+    "eclipse",
+    "dragon",
+    "tide",
+    "spring",
+    "crane",
+    "claws",
+    "shishi",
+  ];
 const scoresheets = {
+  mills: "music/mills.mp3",
+  geode: "music/geode.mp3",
+  palace: "music/palace.mp3",
+  crane: "music/crane.mp3",
+  claws: "music/claws.mp3",
+  shishi: "music/shishi.mp3",
+
   lake: "music/lake.mp3",
   watch: "music/watch.mp3",
   snow: "music/snow.mp3",

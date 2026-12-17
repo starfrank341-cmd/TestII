@@ -6,6 +6,8 @@ function measureView() {
   viewWidth = Math.max(innerWidth, innerHeight);
   viewHeight = Math.min(innerWidth, innerHeight);
   document.body.classList.toggle("rotated", rotated);
+  document.documentElement.style.setProperty("--vmin", viewHeight / 100 + "px");
+  document.documentElement.style.setProperty("--vmax", viewWidth / 100 + "px");
 }
 function gamePoint(e) {
   return rotated
@@ -17,7 +19,7 @@ const $ = (s) => document.querySelector(s),
   field = $("#field"),
   c = field.getContext("2d"),
   paper = document.createElement("canvas"),
-  g = paper.getContext("2d");
+  g = paper.getContext("2d", { alpha: false });
 const TAU = Math.PI * 2,
   ink = "#211c1b",
   red = "#bc2414",
@@ -131,7 +133,11 @@ $("#expand").onclick = async () => {
     $("#expand").hidden = true;
   }
 };
+let redraw = true,
+  lastLeaf = -1;
 function change(next) {
+  redraw = true;
+  if (mode === "run" && next !== "run") acc = 0;
   if (hero) {
     hero.focus = null;
     if (!["pause", "run", "layout", "guide", "paths"].includes(next))
@@ -144,6 +150,11 @@ function change(next) {
   const home =
     [
       "menu",
+      "forge",
+      "ranks",
+      "islandMap",
+      "challenges",
+      "relay",
       "rules",
       "scores",
       "album",
@@ -169,7 +180,7 @@ function change(next) {
     $("#boost").hidden =
       mode !== "run" || !touch;
   $("main").inert = $("nav").inert = !$("#overlay").hidden;
-  if ($("#overlay").hidden) $("#panel").replaceChildren();
+  if ($("#overlay").hidden) $("#panel").textContent = "";
   document.activeElement?.blur();
   syncMusic();
 }
@@ -177,6 +188,11 @@ function dialog(next, title, html, buttons, back) {
   change(next);
   const panel = $("#panel");
   panel.dataset.mode = next;
+  panel.setAttribute("aria-label", title);
+  panel.classList.toggle(
+    "pairMode",
+    ["road", "fork", "style", "wardrobe", "duelBreak"].includes(next),
+  );
   panel.innerHTML = "<h2>" + title + "</h2>" + html;
   for (const [label, action, style = ""] of buttons) {
     const btn = document.createElement("button");
@@ -202,20 +218,20 @@ function dialog(next, title, html, buttons, back) {
 }
 function home() {
   change("menu");
+  if (typeof refreshMenu === "function") refreshMenu();
   menuArt();
 }
-$("#dojo").onclick = dojo;
 $("#how").onclick = () =>
   dialog(
     "rules",
     "Как играть",
     `
-<div class="rules"><p>Каждую пятую волну выходит босс. Победи его и реши, идти ли дальше со всеми усилениями. Ронин сам бьёт врагов рядом.</p>
+<div class="rules"><p>Каждую пятую волну выходит босс. Победи его и реши, идти ли дальше со всеми усилениями. Герои автоматически атакуют врагов. В походе и на островах за каждую волну ты получаешь опыт. После первой волны открой снаряжение в меню и надень сюрикен.</p>
 <p><b>Удар</b> — F, правая кнопка мыши или кнопка «Удар». Нажми для быстрой атаки. Удерживай 0,55 с и отпусти для пробития щита. На телефоне тяни от кнопки для прицеливания. Сразу после рывка удар наносит на 2 урона больше.</p>
 <p><b>Движение</b> — WASD, стрелки или веди пальцем по экрану.</p>
 <p><b>Рывок</b> — пробел по ходу движения, щелчок мышью к цели или кнопка » на экране. Зелёная метка под героем означает готовность. Повторяй рывки через троих каждые 2,5 секунды для серии и дополнительных очков. Пройди сквозь трёх врагов, чтобы сразу повторить рывок и вернуть 1 жизнь (исцеление раз за волну).</p>
 <p><b>Алые искры</b> — собери 10 для взрыва вокруг героя. Враги, побеждённые взрывом искр, не оставляют искр. После второй волны выбери школу удара до конца похода. После каждой волны выбери усиление и восстанови 1 жизнь. Перед боссом вернутся все жизни. Выйди из цветных кругов до удара стихии.</p>
-<p><b>Поручения</b> выдаются автоматически на главу. Следи за счётчиком под таймером. За выполнение сразу получишь 2 нефрита. После босса выбери дар или проклятие, поручение действует при любом выборе.</p><p><b>Особый приём</b> — E или круглая кнопка рядом с рывком. Нажми и отпусти для быстрого приёма. Удерживай 0,55 с до сигнала и отпусти для усиленного. Он восстанавливается на 25% дольше. Подробности на паузе.</p><p><b>Кицунэ</b> — собери три золотые печати на арене. Лиса будет атаковать ближайшего врага до конца волны.</p><p><b>Пауза</b> — Esc или кнопка Ⅱ.</p></div>`,
+<p><b>Поручения</b> выдаются автоматически на главу. Следи за счётчиком под таймером. За выполнение сразу получишь 2 нефрита. После босса выбери дар или проклятие, поручение действует при любом выборе.</p><p><b>Особый приём</b> — E или круглая кнопка рядом с рывком. Нажми и отпусти для быстрого приёма. Удерживай 0,55 с до сигнала и отпусти для усиленного. Он восстанавливается на 25% дольше. Подробности на паузе.</p><p><b>Тануки</b> появляется на второй волне главы. Дважды пройди сквозь него рывком и получи награду. Первый рывок сразу восстановится.</p><p><b>Кицунэ</b> — собери три золотые печати на арене. Лиса будет атаковать ближайшего врага до конца волны.</p><p><b>Пауза</b> — Esc или кнопка Ⅱ.</p></div>`,
     [
       ["Начать забег", start, "primary"],
       ["Враги", () => guide($("#how").onclick)],
@@ -252,7 +268,7 @@ $("#scores").onclick = () =>
       : "<p>Здесь появятся результаты после первого завершённого забега.</p>",
     [
       [
-        "Альбом странствий · " + collected(legacy.chosen) + "/7",
+        "Альбом странствий · " + collected(legacy.chosen) + "/10",
         album,
         "primary",
       ],
@@ -265,6 +281,30 @@ $("#scores").onclick = () =>
 function resume() {
   change("run");
 }
+function pauseDetails(h) {
+  const k = h.kind,
+    gear = kitSummary(),
+    current = skillList();
+  const gearDetails =
+    (campaign(h) || h.circuit) && h.kit
+      ? h.kit.slots
+          .filter((slot) => slot.id >= 0)
+          .map(({ id, grade }) => gearItems[id].effect(grade))
+          .join(" ")
+      : "";
+  return `<details class="helpFold"><summary>Удар · ${strikeNames[k].join(" / ")}</summary>
+ <p>Удерживай 0,55 с для заряда. После рывка +${comboBonus(h)} урона.
+ ${h.style ? schools[k][h.style - 1].join(" · ") : ""}</p></details>
+ <details class="helpFold"><summary>Приём · ${arts[k][0]} / ${specials[k][0]}</summary>
+ <p><b>Нажми</b> · ${arts[k][1]}<br><b>Держи 0,55 с</b> · ${specials[k][1]} Восстановление на 25% дольше.</p></details>
+ <details class="helpFold"><summary>Мой набор · ${h.skills.length}${veteran() ? " · Буря" : ""}</summary>
+ <p>${gear ? "<b>" + gear + "</b>" + gearDetails + "<br>" : ""}
+ ${campaign(h) && h.relic >= 0 ? trophies[h.relic].join(" · ") + "<br>" : ""}
+ ${h.charm >= 0 ? "Талисман · " + charms[h.charm][1] + "<br>" : ""}
+ ${h.pact.name ? "<b>" + h.pact.name + "</b> · " + h.pact.desc + "<br>" : ""}
+ ${current || "Первая карта появится после волны."}</p></details>
+ ${h.pact.task ? "<small>" + taskStatus() + "</small>" : ""}`;
+}
 function pause() {
   if (mode === "run")
     dialog(
@@ -273,53 +313,19 @@ function pause() {
       "<p>" +
         roster[hero.kind].name +
         " · " +
-        (hero.raid
-          ? "Рейд · " + fmt(remaining)
-          : hero.practice
-            ? "Тренировка"
-            : hero.day
-              ? "Дозор · " + fmt(remaining)
-              : region().title + " · Волна " + totalWave()) +
+        (hero.circuit
+          ? "Три стража · " + (chapter + 1) + "/3 · " + raidTime(raidTenths())
+          : hero.raid
+            ? "Рейд · " + fmt(remaining)
+            : hero.practice
+              ? "Тренировка"
+              : hero.day
+                ? "Дозор · " + fmt(remaining)
+                : region().title + " · Волна " + totalWave()) +
         " · " +
         score +
-        " очков</p><p>" +
-        "<b>" +
-        "Удар · " +
-        strikeNames[hero.kind][0] +
-        " / " +
-        strikeNames[hero.kind][1] +
-        "</b><br>Удерживай 0,55 с для заряда. После рывка +2 урона.<br><b>" +
-        arts[hero.kind][0] +
-        "</b> · " +
-        arts[hero.kind][1] +
-        "<br><b>Держи 0,55 с · " +
-        specials[hero.kind][0] +
-        "</b> · " +
-        specials[hero.kind][1] +
-        " Восстановление на 25% дольше." +
-        "<br>" +
-        (hero.style
-          ? schools[hero.kind][hero.style - 1].join(" · ") + "<br>"
-          : "") +
-        (veteran() ? "Буря · " : "") +
-        (campaign() && hero.relic >= 0
-          ? trophies[hero.relic][0] + "<br>"
-          : "") +
-        (hero.charm >= 0
-          ? "Талисман · " + charms[hero.charm][1] + "<br>"
-          : "") +
-        (hero.pact.task && !hero.pact.name ? taskStatus() + "<br>" : "") +
-        (hero.pact.name
-          ? "<b>" +
-            hero.pact.name +
-            "</b> · " +
-            hero.pact.desc +
-            "<br>" +
-            taskStatus() +
-            "<br>"
-          : "") +
-        (skillList() || "Рывок сквозь трёх врагов сразу восстановится.") +
-        "</p>",
+        " очков</p>" +
+        pauseDetails(hero),
       [
         ["Продолжить", resume, "primary"],
         [
@@ -339,10 +345,27 @@ function pause() {
               pause();
             }),
         ],
-        ["Завершить забег", () => finish(false, true)],
+        ["Завершить забег", confirmRetire, "retire"],
       ],
       resume,
     );
+}
+function confirmRetire() {
+  if (!campaign()) return finish(false, true);
+  const back = () => {
+    resume();
+    pause();
+  };
+  dialog(
+    "retire",
+    "Завершить забег?",
+    "<p>Ты сохранишь нефрит, опыт и находки. Продолжить этот забег будет нельзя.</p>",
+    [
+      ["Вернуться на паузу", back, "primary"],
+      ["Завершить забег", () => finish(false, true)],
+    ],
+    back,
+  );
 }
 $("#stop").onclick = pause;
 window.addEventListener("blur", pause);
@@ -495,6 +518,7 @@ let checkpoint;
 function updateContinue() {
   const btn = $("#continue");
   btn.hidden = !checkpoint;
+  $("#menu").classList.toggle("saved", !!checkpoint);
   if (checkpoint)
     btn.textContent = "Продолжить · Волна " + (checkpoint.cleared * 5 + 1);
 }
@@ -530,6 +554,7 @@ function suspendRun() {
     id: runId,
     kind: hero.kind,
     origin: hero.origin,
+    kit: hero.kit,
     relic: hero.relic,
     hard: hero.hard,
     charm: hero.charm,
@@ -569,6 +594,7 @@ $("#continue").onclick = () => {
   resetRun(data.kind === 1 || data.kind === 2 ? data.kind : 0);
   runId = data.id;
   hero.origin = data.origin ?? 0;
+  hero.kit = data.kit;
   hero.relic = data.relic ?? -1;
   hero.hard = data.hard ?? false;
   chapter = cleared = data.cleared;
@@ -610,13 +636,16 @@ function passageMenu(stamp, bonus) {
   dialog(
     "passage",
     "Босс повержен",
-    "<p>" +
+    '<div class="passageStory">' +
+      lootLine() +
+      "<p>" +
+      hero.waveXp +
+      "<br>" +
       (bonus ? bonus + "<br>" : "") +
       (hero.pact.task ? taskStatus() + "<br>" : "") +
-      "Печатей " +
-      sealCount() +
-      "/7 · " +
-      trophies[encounter()][0] +
+      (islandRoute(encounter())
+        ? "Острова · " + islandCount() + "/3"
+        : "Печатей " + sealCount() + "/7 · " + trophies[encounter()][0]) +
       " · +" +
       (veteran() ? 4 : 3) +
       " ◆ · Всего " +
@@ -625,7 +654,7 @@ function passageMenu(stamp, bonus) {
       bossName() +
       " · " +
       stamp +
-      "</p><p><b>Глава " +
+      '</p></div><div class="passageRoad"><p><b>Глава ' +
       (chapter + 2) +
       " · " +
       next.title +
@@ -633,7 +662,7 @@ function passageMenu(stamp, bonus) {
       next.hint +
       "</p><p>Все усиления и " +
       score +
-      ' очков останутся с тобой.</p><div id="saveNotice" role="status"></div>',
+      ' очков останутся с тобой.</p><div id="saveNotice" role="status"></div></div>',
     [
       [
         "Идти дальше",
@@ -691,6 +720,7 @@ try {
   ) {
     legacy = data;
     if (!validRaids(legacy.raids)) delete legacy.raids;
+    if (!validCircuit(legacy.circuit)) delete legacy.circuit;
   }
 } catch {
   persistent = false;
@@ -708,17 +738,19 @@ function saveLegacy() {
       ),
     );
   }
+  syncForge();
   try {
     localStorage.roninLegacy = JSON.stringify(legacy);
   } catch {
     persistent = false;
   }
-  $("#start").lastChild.textContent = legacy.hard
-    ? "Начать · Буря"
-    : "Начать забег";
-  $("#pick").lastChild.textContent = "Герои · " + roster[legacy.chosen].name;
+  if (typeof refreshMenu === "function" && mode === "menu") refreshMenu();
 }
 saveLegacy();
+if (checkpoint && !validKit(checkpoint.kit, legacy.forge)) {
+  checkpoint = null;
+  updateContinue();
+}
 function paintPortrait(ctx, id, height, y) {
   cel(ctx, id, 0, height * 0.95, y + height);
 }
@@ -904,8 +936,10 @@ function shadowVolley(h, a) {
 }
 
 function reward() {
+  if (hero.circuit) return duelWon();
   if (hero.practice) return practiceResult(true);
   if (!hero.wounded) progressTask("clean");
+  hero.waveXp = earnXp(wave === 5 ? 24 : 10);
   legacy.jade += (wave === 5 ? 3 : 1) + (veteran() ? 1 : 0);
   saveLegacy();
   if (wave === 5) return passage();
@@ -922,11 +956,15 @@ function offerSkills(replace) {
   dialog(
     "reward",
     "Выбери усиление",
-    "<p>Волна " +
+    '<div class="rewardInfo"><p>Волна ' +
       totalWave() +
       (veteran() ? " · +2 ◆ · Всего " : " · +1 ◆ · Всего ") +
       legacy.jade +
-      " ◆</p>" +
+      " ◆ · " +
+      hero.waveXp +
+      "</p>" +
+      lootLine() +
+      "</div>" +
       (hero.pact.task
         ? '<small class="jade">' + taskStatus() + "</small>"
         : "") +
@@ -957,13 +995,13 @@ function offerSkills(replace) {
         },
         evolutionHint(name).includes("★") ? "choice awakened" : "choice",
       ]),
-      ...(hero.rerolled === chapter
+      ...(hero.rerolls <= 0
         ? []
         : [
             [
-              "Другие варианты · раз за главу",
+              "Другие варианты · осталось " + hero.rerolls,
               () => {
-                hero.rerolled = chapter;
+                hero.rerolls--;
                 offerSkills(true);
               },
               "reroll",
@@ -1002,6 +1040,7 @@ function saveRun() {
   } catch {}
 }
 function finish(win, retired = false) {
+  if (hero.circuit) return circuitResult(win, retired);
   if (hero.raid) return endRaid(false, retired ? "Рейд прерван" : "Герой пал");
   if (hero.practice) return practiceResult(win, retired);
   if (hero.day) return endDaily(win);
@@ -1016,10 +1055,18 @@ function finish(win, retired = false) {
   saveRun();
   dialog(
     "result",
-    win ? "Рассвет спасён" : retired ? "Итоги забега" : "Ронин пал",
+    win
+      ? "Рассвет спасён"
+      : retired
+        ? "Итоги забега"
+        : ["Ронин пал", "Ая пала", "Рэн пал"][hero.kind],
     "<p>" +
       roster[hero.kind].name +
-      " · Нефрит ◆ " +
+      " · Ур. " +
+      rankOf() +
+      " · +" +
+      (hero.earnedXp || 0) +
+      " опыта · Нефрит ◆ " +
       legacy.jade +
       "</p><p>" +
       (record ? "Новый рекорд · " : "") +
@@ -1043,7 +1090,16 @@ function finish(win, retired = false) {
       skillList() +
       "</p>",
     [
-      ["Ещё забег", start, "primary"],
+      ["Ещё забег", () => voyage(hero.origin), "primary"],
+      [
+        "Снаряжение",
+        () =>
+          forgeScreen(
+            legacy.forge.equipped[hero.kind][0] < 0
+              ? 0
+              : legacy.forge.equipped[hero.kind][0],
+          ),
+      ],
       ["Выбрать героя", showRoster],
       ["В меню", home],
     ],
@@ -1056,6 +1112,7 @@ function resetRun(kind = legacy.chosen) {
   hero = {
     kind,
     origin: 0,
+    kit: makeKit(kind),
     relic: legacy.relic ?? -1,
     hard: !!legacy.hard,
     badges: collected(kind),
@@ -1098,6 +1155,15 @@ function nextWave() {
   wave++;
   formation = 0;
   hero.rings = hero.thunder = 0;
+  if (wave === 1) {
+    hero.drank = false;
+    hero.rerolls = campaign() && hero.kit?.rank >= 10 ? 2 : 1;
+  }
+  hero.previousItems = legacy.forge.levels.slice();
+  hero.thief = null;
+  hero.chaseDone = false;
+  hero.catchUntil = 0;
+  if (wave === 1) hero.hammerHits = hero.bellCount = 0;
   resetEvents();
   evolve();
   hazards = [];
@@ -1107,7 +1173,10 @@ function nextWave() {
   hero.bloom = false;
   hero.charge = Math.min(
     hero.need - 1,
-    hero.charge + (hasRelic(5) ? 3 : 0) + (hero.pact.sparks || 0),
+    hero.charge +
+      (campaign() && hero.kit?.rank >= 6 ? 1 : 0) +
+      (hasRelic(5) ? 3 : 0) +
+      (hero.pact.sparks || 0),
   );
   hero.omen =
     campaign() && wave >= 2 && wave < 5 && Math.random() < 0.24
@@ -1158,14 +1227,14 @@ function nextWave() {
     swings: 0,
     springUsed: false,
   });
-  if (wave === 1 && campaign() && chapter === 0)
+  if (wave === 1 && campaign() && chapter === 0 && !hero.origin)
     announce("Поручение · " + hero.pact.task.title + " · +2 ◆");
   else if (wave === 1 && (hero.origin || chapter)) announce(region().hint);
   resume();
   tone(130, 46, 0.55, 0.18);
   if (hero.raid) return;
   if (wave === 5) {
-    spawn("lord", W / 2, 145);
+    spawn("lord", W / 2, islandRoute(encounter()) ? 178 : 145);
     announce(encounters[encounter()][2]);
     beginScene("intro");
   } else
@@ -1241,7 +1310,7 @@ function dash(a) {
   tone(820, 55, 0.23, 0.09, "triangle");
 }
 addEventListener("keydown", (e) => {
-  if (e.repeat) return;
+  if (e.repeat || document.body.classList.contains("loading")) return;
   if (mode === "scene" && ["Space", "Enter", "Escape"].includes(e.code)) {
     e.preventDefault();
     skipScene();
@@ -1251,7 +1320,7 @@ addEventListener("keydown", (e) => {
     if (mode === "layout") endLayout();
     else if (mode === "run") pause();
     else if (mode === "pause") resume();
-    else if (mode === "ending") $("#panel .close").click();
+    else if ($("#panel .close")) $("#panel .close").click();
     else if (mode === "sanctuary") home();
     else if (mode === "compare" || mode === "wardrobe") showRoster();
     else if (mode === "guide" || mode === "paths") $("#panel .close").click();
@@ -1661,7 +1730,7 @@ function healthFeedback() {
   }
   if (!hit && streak?.until > time) {
     const x = W / 2,
-      y = H * 0.21;
+      y = Math.max(H * 0.21, W < 1040 ? 171 : 151);
     strip(x - 110, y - 23, 220, 48);
     text("Разгром ×" + streak.n, x, y, 23, "#ffda67");
   }
@@ -1670,7 +1739,10 @@ function healthFeedback() {
 function resetEvents() {
   impact = streak = null;
   hunt =
-    totalWave() >= 23 && wave !== 5
+    totalWave() >= 23 &&
+    wave !== 5 &&
+    wave !== 2 &&
+    !(wave === 4 && hero.kit?.rank >= 9)
       ? { age: 0, caught: 0, active: false }
       : null;
   gate = null;
@@ -1713,7 +1785,7 @@ function events(dt) {
         y = clamp(hero.y + 300 * Math.sin(a), 130, H - 50);
       spawn(type, x, y);
       burst(x, y, "#6b352e", 14);
-      foes.at(-1).intro = 3;
+      foes[foes.length - 1].intro = 3;
       announce(tips[type]);
     }
     eventIndex++;
@@ -1996,7 +2068,10 @@ function hurt(e, power, push, pierce = false, drop = true) {
   best = Math.max(best, combo);
   if (wave !== 5 || e.type === "lord")
     score += e.points * Math.min(5, Math.ceil(combo / 5));
-  if (drop && e.type !== "lord") drops.push({ x: e.x, y: e.y, life: 11 });
+  if (drop && e.type !== "lord") {
+    drops.push({ x: e.x, y: e.y, life: 11 });
+    bellKill(hero);
+  }
   if (combo % 10 === 0) {
     const rank = Math.min(5, combo / 10);
     label(hero.x, hero.y - 82, "Серия ×" + combo);
@@ -2026,6 +2101,7 @@ function damage(cause = "Контакт") {
     return;
   }
   hero.hp--;
+  gearHit(hero);
   hero.recoil = 0.21;
   if (hero.mask && !hero.maskUsed && hero.hp > 0) {
     hero.maskUsed = true;
@@ -2180,6 +2256,7 @@ function gainSparks(count) {
   }
 }
 function updateStrikes(dt) {
+  if (!hero.day && islandRoute(region().id)) return tickIslandField(dt);
   if ((strikeIn -= dt) <= 0) forecast();
   for (const z of hazards) {
     z.left -= dt;
@@ -2203,6 +2280,8 @@ function updateStrikes(dt) {
   hazards = hazards.filter((z) => z.left > 0);
 }
 function paintStrikes() {
+  if (wave === 5 && !hero.day) return;
+  if (!hero.day && islandRoute(region().id)) return paintIslandField();
   const ice = hero.day || region().id === 1;
   c.fillStyle = ice ? "#c3edf912" : "#ff793510";
   c.fillRect(-6, -6, W + 12, H + 12);
@@ -2288,7 +2367,7 @@ function step(dt) {
         );
       }
       if (!hero.longest && formation === 0)
-        hero.lesson = { target: foes.at(-3), until: time + 1.55 };
+        hero.lesson = { target: foes[foes.length - 3], until: time + 1.55 };
       formation++;
     }
     if (spawnIn <= 0 && foes.length < 65) {
@@ -2315,7 +2394,9 @@ function step(dt) {
       }
       spawnIn =
         wave === 5
-          ? 1.85
+          ? hero.circuit
+            ? 3.5
+            : 1.85
           : Math.max(0.54, 1.04 - 0.086 * wave - 0.065 * chapter);
     }
   }
@@ -2400,6 +2481,7 @@ function step(dt) {
           tone(660, 990, 0.24);
         }
       }
+    if (h.dash <= 0) gearDash(h);
     if (alternate("storm") && h.dash <= 0) {
       effect("nova", h.x, h.y, 0.36, { r: 145 });
       for (const e of foes) if (dist(e, h) < 145 + e.r) hurt(e, 7, 320);
@@ -2466,6 +2548,7 @@ function step(dt) {
   drops = drops.filter((o) => o.life > 0);
   classSkills(dt, rushing);
   updateHunt(dt, rushing);
+  tickTanuki(dt, rushing, beforeX, beforeY);
   advanceGate(dt);
   if ((region().id && wave !== 5) || (hero.day && time >= 25))
     updateStrikes(dt);
@@ -2482,9 +2565,13 @@ function step(dt) {
     if (s.hits) {
       if (s.safeTravel > 0 && (s.safeTravel -= 620 * t) > 0) continue;
       for (const e of foes)
-        if (!s.hits.has(e.id) && dist(s, e) < e.r + 12) {
+        if (e.hp > 0 && !s.hits.has(e.id) && dist(s, e) < e.r + 12) {
           hurt(e, s.power || 3, 95);
           s.hits.add(e.id);
+          if (s.item === 0) {
+            s.dead = true;
+            break;
+          }
         }
     } else if (dist(s, h) < 21) {
       damage(s.cause || "Снаряд");
@@ -2597,7 +2684,8 @@ function landscape() {
   paper.height = field.height;
   const w = paper.width,
     h = paper.height;
-  if (!map.naturalWidth) {
+  // Some WebViews expose dimensions before the first frame has decoded.
+  if (!map.complete || !map.naturalWidth) {
     g.fillStyle = "#ead2b1";
     g.fillRect(0, 0, w, h);
     cachedMap = null;
@@ -2652,6 +2740,7 @@ function atmosphere() {
   }
 }
 function resize() {
+  redraw = true;
   const flipped = rotated !== innerWidth < innerHeight;
   measureView();
   positionButton();
@@ -2664,18 +2753,44 @@ function resize() {
   H = viewHeight / S;
   field.width = Math.round(viewWidth * dpr);
   field.height = Math.round(viewHeight * dpr);
-  if (hero && oldW) {
+  if (hero && oldW && Number.isFinite(hero.x)) {
+    const sx = W / oldW,
+      sy = H / oldH;
+    // Keep every telegraph aligned with the actual collision after a window
+    // resize. Boss pulse origins and pets are not entries in the enemy list.
+    const move = (o) => {
+      if (!o || !Number.isFinite(o.x) || !Number.isFinite(o.y)) return;
+      o.x *= sx;
+      o.y *= sy;
+      if (Number.isFinite(o.tx)) {
+        o.tx *= sx;
+        o.ty *= sy;
+      }
+      if (o.kind === 5 && Number.isFinite(o.start)) {
+        o.start *= sx;
+        o.end *= sx;
+      }
+      if (o.lanes) o.lanes = o.lanes.map((n) => n * (o.vertical ? sx : sy));
+      for (const field of ["shards", "spirits", "petals"])
+        if (o[field]) o[field].forEach(move);
+    };
     for (const o of [
       hero,
+      hero.omen,
+      hero.thief,
+      fox,
+      hunt,
       ...foes,
       ...shots,
       ...drops,
       ...fx,
       ...hazards,
       ...seals,
-    ]) {
-      o.x *= W / oldW;
-      o.y *= H / oldH;
+    ])
+      move(o);
+    for (const e of foes) {
+      move(e.cast);
+      move(e.pulse);
     }
   }
   landscape();
@@ -2743,10 +2858,13 @@ function paintEnemy(c, e) {
   c.translate(e.x, e.y);
   const size = (e.r / 18) * (boss || c.canvas !== field ? 1 : 1.32);
   c.scale(size, size);
+  const cell = boss && wave === 5 ? spiritCell() : -1;
   const row = gaitRow(e);
   const grounded = row >= 0 && $("#march").naturalWidth;
   const flight = quietMotion.matches ? 0 : Math.sin(time * 4 + e.id);
-  if (grounded) {
+  if (cell >= 5) {
+    oval(c, "#26191166", 0, 26, cell === 5 ? 16 : 24, 5);
+  } else if (grounded) {
     oval(c, "#2f100f5c", 0, 20, 21, 5);
     oval(c, "#35161577", 0, 20, 13, 3);
   } else {
@@ -2770,7 +2888,6 @@ function paintEnemy(c, e) {
       ]);
   }
   c.save();
-  const cell = boss && wave === 5 ? spiritCell() : -1;
   const face =
     e.warn > 0 || e.rush > 0
       ? Math.cos(e.a)
@@ -2779,7 +2896,10 @@ function paintEnemy(c, e) {
         : hero && hero.x < e.x
           ? -1
           : 1;
-  if (grounded ? face < 0 : hero && (cell >= 0 ? e.x < hero.x : e.x > hero.x))
+  if (
+    cell < 5 &&
+    (grounded ? face < 0 : hero && (cell >= 0 ? e.x < hero.x : e.x > hero.x))
+  )
     c.scale(-1, 1);
   if (e.flash > 0) c.filter = "brightness(2)";
   else if (e.type === "caller") c.filter = "hue-rotate(-110deg)";
@@ -2790,6 +2910,7 @@ function paintEnemy(c, e) {
         ? "hue-rotate(192deg)"
         : "saturate(1.7)";
   if (grounded) footPose(c, e, row);
+  else if (cell >= 5) wardenActor(c, e, cell - 5);
   else if (cell >= 0) spiritImage(c, cell, 62);
   else if (e.type !== "lantern" && atlas.naturalWidth)
     sprite(c, big ? "oni" : monk ? "monk" : "wisp", big ? 56 : 54, -32);
@@ -2860,8 +2981,14 @@ function paintFx(f) {
   else if (f.kind === "nova") {
     const r = f.r * Math.sqrt(t);
     c.globalAlpha = (1 - t) * 0.9;
-    oval(c, "#ee471b44", 0, 0, r);
-    ring(0, 0, r, red, 10);
+    oval(
+      c,
+      f.hammer ? "#8e2bb955" : f.mist ? "#13bdaa44" : "#ee471b44",
+      0,
+      0,
+      r,
+    );
+    ring(0, 0, r, f.hammer ? "#9736d9" : f.mist ? "#0c8b7e" : red, 10);
     ring(0, 0, r * 0.91, white, 8);
   } else if (f.kind === "cut" && hero.kind) magicSwing(f, t);
   else {
@@ -2883,7 +3010,8 @@ function paintFx(f) {
 }
 function panelBox(x, y, w, h, color, r = 6) {
   c.beginPath();
-  c.roundRect(x, y, w, h, r);
+  if (c.roundRect) c.roundRect(x, y, w, h, r);
+  else c.rect(x, y, w, h);
   c.fillStyle = color;
   c.fill();
 }
@@ -3011,7 +3139,8 @@ function hud() {
     small = W < 950;
   statusInk(h, small);
   waveIndicator(foes.find((e) => e.type === "lord"));
-  if (hero.raid) raidHud();
+  if (hero.circuit) circuitHud();
+  else if (hero.raid) raidHud();
   else taskPanel();
   dashIndicator();
   drawChain();
@@ -3222,6 +3351,7 @@ function draw() {
       text(guideText[e.type][0], x, y, 16, white);
     }
   if (fox) paintKitsune();
+  if (hero.thief) paintTanuki();
   drawHunt();
   paintGate();
   if (tailwind()) {
@@ -3258,7 +3388,7 @@ function menuArt() {
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, viewWidth, viewHeight);
   for (const [x, y, r, v] of leaves) {
-    const t = clock * v,
+    const t = (quietMotion.matches ? 0 : clock) * v,
       px =
         ((((x - t * 0.025 + 1) % 1) + 1) % 1) * viewWidth +
         30 * Math.sin(t + y * 50),
@@ -3278,7 +3408,7 @@ function menuArt() {
 let last = performance.now(),
   acc = 0;
 function frame(now) {
-  const elapsed = Math.min(0.1, (now - last) / 1000);
+  const elapsed = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
   clock += elapsed;
   if (mode === "scene") {
@@ -3286,13 +3416,26 @@ function frame(now) {
   } else if (mode === "run") {
     acc += elapsed;
     while (acc >= 1 / 120 && mode === "run") {
-      step(1 / 120);
       acc -= 1 / 120;
+      step(1 / 120);
     }
     if (mode === "scene") drawScene();
     else draw();
-  } else if (!$("main").hidden) menuArt();
-  else draw();
+  } else if (!$("main").hidden) {
+    // Redraw the paper behind a dialog once. Animate only the open main menu.
+    if (
+      !document.body.classList.contains("loading") &&
+      (redraw ||
+        (mode === "menu" && !quietMotion.matches && clock - lastLeaf >= 1 / 30))
+    ) {
+      menuArt();
+      lastLeaf = clock;
+      redraw = false;
+    }
+  } else if (redraw) {
+    draw();
+    redraw = false;
+  }
   if (mode === "roster") rosterMotion();
   if (mode === "compare") drawStudy(elapsed);
   if (mode === "wardrobe") paintOutfits();

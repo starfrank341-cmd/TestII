@@ -39,9 +39,9 @@ const charms = [
     12,
   ],
 ];
-legacy.charms ??= [];
-legacy.equipped ??= -1;
-legacy.days ??= {};
+legacy.charms = legacy.charms ?? [];
+legacy.equipped = legacy.equipped ?? -1;
+legacy.days = legacy.days ?? {};
 function workshop() {
   dialog(
     "workshop",
@@ -255,7 +255,6 @@ function dailyMenu() {
     home,
   );
 }
-$("#daily").onclick = dailyMenu;
 function startDaily() {
   const day = today(),
     { kind, path } = dailyInfo(day);
@@ -273,6 +272,7 @@ function endDaily(win) {
   const bonus = win && !last.won ? 5 : 0;
   const record = Math.max(last.score, score);
   legacy.jade += bonus;
+  if (bonus) earnXp(20);
   legacy.days[day] = { score: record, won: win || last.won };
   saveLegacy();
   if (win) chime();
@@ -289,7 +289,7 @@ function endDaily(win) {
       record +
       '</p><p class="jade">' +
       (bonus
-        ? "Первая победа · +5 ◆"
+        ? "Первая победа · +5 ◆ · +20 опыта"
         : win
           ? "Награда уже получена"
           : "Попытки не ограничены") +
@@ -335,12 +335,15 @@ function validSave(save) {
     save?.format !== "ronin-3" ||
     !l ||
     !validRaids(l.raids) ||
+    !validForge(l.forge) ||
+    !validCircuit(l.circuit) ||
     (l.stamps !== undefined &&
       (!Array.isArray(l.stamps) ||
         l.stamps.length !== 3 ||
-        !l.stamps.every((n) => count(n) && n < 128))) ||
+        !l.stamps.every((n) => count(n) && n < 1 << regions.length))) ||
+    !validUnlocks(l) ||
     !count(l.unlockedThrough ?? 0) ||
-    (l.unlockedThrough ?? 0) >= regions.length ||
+    (l.unlockedThrough ?? 0) >= mainlandCount ||
     !count(l.seven ?? 0) ||
     (l.seven ?? 0) > 127 ||
     !count(l.trials ?? 0) ||
@@ -389,6 +392,7 @@ function validSave(save) {
   return (
     cp &&
     validGear(cp, l.seven ?? 0) &&
+    validKit(cp.kit, l.forge) &&
     typeof cp.id === "string" &&
     count(cp.origin ?? 0) &&
     (cp.origin ?? 0) < regions.length &&
@@ -451,6 +455,10 @@ function reviewSave(raw) {
       data.legacy.jade +
       " ◆, героев " +
       data.legacy.owned.length +
+      ", уровень " +
+      rankAt(data.legacy.forge?.xp || 0) +
+      ", предметов " +
+      (data.legacy.forge?.levels.filter(Boolean).length || 0) +
       ", забегов " +
       data.stats.runs +
       '.</p><p>Текущие покупки, рекорды и сохранённый забег будут заменены. Сначала сохрани копию, если они тебе нужны.</p><p id="transferNote"></p>',
@@ -473,25 +481,23 @@ function profile() {
   dialog(
     "profile",
     "Перенос",
-    '<p>Сохрани файл с героями, нефритом, талисманами, рекордами и отложенным забегом. В новой версии открой это меню и загрузи файл.</p><input hidden type="file" id="file" accept=".json,application/json"><p id="transferNote" role="status"></p>',
+    '<p>Сохрани файл с героями, уровнем, снаряжением, нефритом, талисманами, рекордами и отложенным забегом. В новой версии открой это меню и загрузи файл.</p><input hidden type="file" id="file" accept=".json,application/json"><p id="transferNote" role="status"></p>',
     [
       [
         "Скачать копию",
         () => {
-          const link = document.createElement("a");
-          link.href = URL.createObjectURL(
-            new Blob([JSON.stringify(snapshot())], {
-              type: "application/json",
-            }),
+          exportJson(
+            "ronin-" + new Date().toISOString().slice(0, 10) + ".json",
+            snapshot(),
           );
-          link.download =
-            "ronin-" + new Date().toISOString().slice(0, 10) + ".json";
-          link.click();
-          setTimeout(() => URL.revokeObjectURL(link.href), 30000);
         },
         "primary",
       ],
-      ["Загрузить копию", () => $("#file").click()],
+      [
+        "Загрузить копию",
+        () =>
+          nativeGame ? window.prompt("ronin:import", "") : $("#file").click(),
+      ],
     ],
     home,
   );

@@ -1,0 +1,12 @@
+<resources>
+    <color name="paper">#F8E2BA</color>
+    <style name="GameTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@drawable/launch</item>
+        <item name="android:colorBackground">@color/paper</item>
+        <item name="android:colorAccent">#B82C14</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowDisablePreview">false</item>
+    </style>
+</resources>

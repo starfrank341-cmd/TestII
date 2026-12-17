@@ -17,7 +17,7 @@ const trials = [
   ],
 ];
 function campaign(h = hero) {
-  return !h.day && !h.practice && !h.raid;
+  return !h.day && !h.practice && !h.raid && !h.circuit;
 }
 function hasRelic(id) {
   return campaign() && hero.relic === id;
@@ -34,7 +34,7 @@ function sealCount() {
 function grantSeal() {
   const k = hero.kind,
     bit = 1 << k;
-  legacy.seven |= 1 << encounter();
+  if (!islandRoute(encounter())) legacy.seven |= 1 << encounter();
   if (
     !(legacy.trials & bit) &&
     [hero.hp === hero.max, !hero.wounded, hero.longest >= 2][k]

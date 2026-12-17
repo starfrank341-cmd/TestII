@@ -113,6 +113,24 @@ const shrines = [
     "Взрывы искр наносят на 5 урона больше.",
     { nova: 5 },
   ],
+  [
+    "Крылья мельницы",
+    "Ветер в спину",
+    "Рывок заряжается на 14% быстрее.",
+    { cool: 0.86 },
+  ],
+  [
+    "Шахта мастера",
+    "Чистый кварц",
+    "Взрывы искр наносят на 6 урона больше.",
+    { nova: 6 },
+  ],
+  [
+    "Пагода солнца",
+    "Первый луч",
+    "Особый приём восстанавливается на 12% быстрее.",
+    { art: 0.88 },
+  ],
 ];
 const curses = [
   [
@@ -148,6 +166,9 @@ const commissions = [
   ["dash", 4, "Выполни четыре рывка сквозь троих"],
   ["combo", 20, "Собери серию из 20 врагов"],
   ["art", 5, "Примени особый приём пять раз"],
+  ["dash", 3, "Пройди рывком через троих трижды"],
+  ["crystal", 3, "Разбей рывком три кристалла"],
+  ["clean", 2, "Пройди две волны без потери жизней"],
 ];
 function progressTask(key, value) {
   const task = hero.pact.task;
@@ -158,8 +179,9 @@ function progressTask(key, value) {
   );
   if (task.count === task.goal) {
     legacy.jade += 2;
+    earnXp(6);
     saveLegacy();
-    announce("Поручение выполнено · +2 ◆");
+    announce("Поручение выполнено · +2 ◆ · +6 опыта");
   }
 }
 function taskStatus() {
@@ -226,7 +248,7 @@ function summonElite() {
     clamp(hero.x + 340 * Math.cos(a), 60, W - 60),
     clamp(hero.y + 340 * Math.sin(a), 160, H - 70),
   );
-  const e = foes.at(-1);
+  const e = foes[foes.length - 1];
   e.elite = true;
   e.r *= 1.22;
   tone(260, 132, 0.35, 0.08);

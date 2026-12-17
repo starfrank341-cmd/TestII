@@ -44,9 +44,27 @@ const regions = [
     "#b31959",
     3,
   ],
+  [
+    "Долина мельниц",
+    "Выйди из полосы ветра до сближения линий.",
+    "#863126",
+    "islands",
+  ],
+  [
+    "Грот самоцветов",
+    "Пройди рывком сквозь кристалл или выйди из круга.",
+    "#8e2356",
+    "islands",
+  ],
+  [
+    "Город над облаками",
+    "Уйди из красного сектора или встань в центр.",
+    "#b44019",
+    "islands",
+  ],
 ].map(([title, hint, color, map], id) => ({ title, hint, color, map, id }));
 function region(index = chapter) {
-  return regions[((index || 0) + (hero?.origin || 0)) % regions.length];
+  return regions[routeStop(index || 0, hero?.origin || 0)];
 }
 function stamps(id) {
   return legacy.stamps?.[id] ?? 0;
@@ -55,6 +73,9 @@ function collected(id) {
   return regions.filter((r) => stamps(id) & (1 << r.id)).length;
 }
 function unlocked(id) {
+  if (!regions[id]) return false;
+  if (islandRoute(id))
+    return id === mainlandCount || completedStop(id) || completedStop(id - 1);
   return (
     id <= (legacy.unlockedThrough ?? 0) ||
     roster.some((_, k) => stamps(k) & (3 << (id - 1)))
@@ -64,7 +85,7 @@ function recordStop() {
   const id = hero.kind,
     bit = 1 << region().id;
   if (stamps(id) & bit) return "Отметка уже в альбоме";
-  legacy.stamps ??= [0, 0, 0];
+  legacy.stamps = legacy.stamps ?? [0, 0, 0];
   legacy.stamps[id] |= bit;
   const n = collected(id);
   return (
@@ -72,7 +93,7 @@ function recordStop() {
     roster[id].name +
     " " +
     n +
-    "/7" +
+    "/10" +
     (n === 3 ? " · Светлячки!" : n === 7 ? " · Золотой след!" : "")
   );
 }
@@ -85,9 +106,9 @@ function album() {
       roster[k].name +
       " · " +
       collected(k) +
-      "/7　✦　Всего " +
+      "/10　✦　Всего " +
       roster.reduce((s, _, i) => s + collected(i), 0) +
-      "/21</p><small>Выбери начало пути. Победа над боссом открывает следующий старт для всех. За 3 отметки герой получит светлячков, за 7 — золотой след.</small>",
+      "/30</p><small>Выбери начало пути. Победа над боссом открывает следующий старт для всех. За 3 отметки герой получит светлячков, за 7 — золотой след.</small>",
     regions
       .map(({ title, id, hint }) => [
         '<canvas width="250" height="90"></canvas><span><b>' +
@@ -123,6 +144,10 @@ function album() {
   });
 }
 function mapSlice(img, i) {
+  if (regions[i]?.map === "islands") {
+    const h = img.naturalHeight / 3;
+    return [(i - mainlandCount) * h + 3, h - 6];
+  }
   const row = regions[i]?.map;
   if (typeof row !== "number") return [0, img.naturalHeight];
   const bounds = [0, 314, 627, 941, 1254];

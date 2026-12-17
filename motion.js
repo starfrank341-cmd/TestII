@@ -125,7 +125,20 @@ function sceneBoss(x, y, size) {
   c.save();
   c.translate(x, y);
   const cell = spiritCell();
-  if (cell >= 0) spiritImage(c, cell, size);
+  if (cell >= 5) {
+    const t = scene.age / scene.duration;
+    const frame =
+      scene.kind === "victory"
+        ? 0
+        : t < 0.24
+          ? 0
+          : t < 0.46
+            ? 1
+            : t < 0.78
+              ? 2
+              : 3;
+    wardenSprite(c, cell - 5, frame, size);
+  } else if (cell >= 0) spiritImage(c, cell, size);
   else if (atlas.naturalWidth) {
     if (eclipse()) c.filter = "hue-rotate(260deg)";
     c.scale(-1, 1);
@@ -148,6 +161,9 @@ function drawScene() {
         "#06695c",
         "#18527c",
         "#a82654",
+        "#2f686e",
+        "#553790",
+        "#b33215",
       ][encounter()];
   const ease = (n) => 1 - (1 - clamp(n, 0, 1)) ** 3;
   const arrive = ease(t * 4);
@@ -314,13 +330,16 @@ function drawScene() {
       : bossName();
   const font = Math.min(62, W * (title.length > 17 ? 0.033 : 0.043));
   text(title, leftX, H * 0.417, font, white, "left");
-  const subtitle = hero.raid
-    ? "Ночной рейд · " + fmt(time)
-    : fallen
-      ? "Волна " + totalWave() + "  ·  " + score + " очков"
-      : entry
-        ? encounters[encounter()][2]
-        : "Волна " + totalWave() + " пройдена";
+  const subtitle =
+    hero.circuit && !entry
+      ? "Серия · " + raidTime(raidTenths())
+      : hero.raid
+        ? "Ночной рейд · " + fmt(time)
+        : fallen
+          ? "Волна " + totalWave() + "  ·  " + score + " очков"
+          : entry
+            ? encounters[encounter()][2]
+            : "Волна " + totalWave() + " пройдена";
   text(subtitle, leftX, H * 0.56, Math.min(25, W * 0.024), white, "left");
   if (kind === "victory") {
     const voices = [
@@ -343,11 +362,13 @@ function drawScene() {
     );
   }
   text(
-    hero.practice
-      ? "ТРЕНИРОВКА"
-      : hero.day
-        ? "ЛУННЫЙ ДОЗОР"
-        : "АЛЫЙ РОНИН   /   " + totalWave(),
+    hero.circuit
+      ? "ТРИ СТРАЖА · " + (chapter + 1) + "/3"
+      : hero.practice
+        ? "ТРЕНИРОВКА"
+        : hero.day
+          ? "ЛУННЫЙ ДОЗОР"
+          : "АЛЫЙ РОНИН   /   " + totalWave(),
     left,
     29,
     17,
@@ -376,7 +397,9 @@ function advanceGait(e, x, y, dt) {
   const dx = e.x - x,
     dy = e.y - y,
     travel = Math.hypot(dx, dy);
-  const row = gaitRow(e);
+  const walkingGuardian =
+    e.type === "lord" && !e.clockwork && wave === 5 && spiritCell() >= 6;
+  const row = walkingGuardian ? 1 : gaitRow(e);
   if (row < 0) return;
   const pushed = Math.hypot(e.kx, e.ky) > 65 || travel > dt * 800;
   e.skid = pushed;

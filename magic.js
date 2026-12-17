@@ -56,7 +56,8 @@ function projectile(s) {
   c.translate(s.x, s.y);
   c.rotate(Math.atan2(s.vy, s.vx));
   const p = quietMotion.matches ? 0 : Math.sin(time * 22 + s.x * 0.023);
-  if (s.gold) {
+  if (s.item !== undefined) paintGearShot(s);
+  else if (s.gold) {
     // Amber fox fire, with a white core and three flame tongues.
     oval(c, "#ffc83456", 0, 0, 18);
     for (const [color, factor] of [

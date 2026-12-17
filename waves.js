@@ -18,7 +18,10 @@ function prepareWave() {
   if (!campaign() || wave === 5) return;
   const seed = roadSeed();
   if (!chapter && wave === 1 && !hero.pact.task) {
-    const [key, goal, title] = commissions[[0, 3, 4, 6][(seed >>> 8) % 4]];
+    const [key, goal, title] =
+      commissions[
+        islandRoute(hero.origin) ? hero.origin : [0, 3, 4, 6][(seed >>> 8) % 4]
+      ];
     hero.pact.task = { key, goal, title, count: 0 };
   }
   if (totalWave() < 2) return;
@@ -59,7 +62,7 @@ function waveReinforcements(dt) {
         continue;
       if (foes.length >= 65) return;
       spawn(type, x, y);
-      const e = foes.at(-1);
+      const e = foes[foes.length - 1];
       spots.push(e);
       e.wait = 0.95 + spots.length * 0.18;
       e.fan = type === "monk";
@@ -117,18 +120,33 @@ function eliteTag(e) {
   text(champions[e.type][0], x, y - 6, 18, "#ffe791");
   meter(x - 65, y + 7, 130, 6, clamp(e.hp / e.max, 0, 1), "#ffad38");
 }
-function taskPanel() {
+function taskLabel() {
   const t = hero.pact.task;
-  if (!t) return;
-  const done = t.count === t.goal;
-  const w = Math.min(W - 40, 490),
-    y = W < 1040 ? 123 : 104;
-  const label = done
+  if (hero.catchUntil > time)
+    return legacy.forge.catches === 1
+      ? "Золотой бубенец · +3 ◆ · +5 опыта"
+      : "Тануки пойман · +3 ◆ · +5 опыта";
+  if (
+    !t ||
+    (wave === 5 &&
+      (t.count === t.goal ||
+        !["dash", "nova", "combo", "art", "crystal", "clean"].includes(t.key)))
+  )
+    return "";
+  return t.count === t.goal
     ? "Поручение выполнено · +2 ◆"
     : t.title + "   " + t.count + "/" + t.goal;
+}
+function taskPanel() {
+  const label = taskLabel();
+  if (!label) return;
+  const t = hero.pact.task;
+  const done = hero.catchUntil > time || t.count === t.goal;
+  const w = Math.min(W - 40, 490),
+    y = wave === 5 ? H - 94 : W < 1040 ? 123 : 104;
   const size = Math.min(19, (w - 54) / (label.length * 0.65));
   c.save();
-  if (hero.y < y + 65 && Math.abs(hero.x - W / 2) < w / 2 + 20)
+  if (Math.abs(hero.y - y) < 65 && Math.abs(hero.x - W / 2) < w / 2 + 20)
     c.globalAlpha = 0.38;
   strip((W - w) / 2, y - 19, w, 38, done ? "#0c5046ef" : "#231629ed");
   diamond((W - w) / 2 + 25, y - 1, 8, done ? "#aaffcb" : gold);

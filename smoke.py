@@ -21,8 +21,7 @@ def boot(browser, width, height, touch=False):
     return page
 
 
-with sync_playwright() as app:
-    browser = app.chromium.launch(executable_path=which('chromium'))
+def classic_checks(browser):
     p = boot(browser, 1280, 720)
     p.click('#how')
     p.wait_for_function("playingTrack?.key==='dawn' && playingTrack.node.loop", timeout=5000)
@@ -284,6 +283,7 @@ with sync_playwright() as app:
         hero.inv=0;hero.hp=1;damage();
         home();return hero.hp===0;
     }""")
+    p.click('#modes')
     p.click('#daily')
     p.click('#panel .primary')
     p.wait_for_function("playingTrack?.key==='moon' && playingTrack.node.loop", timeout=5000)
@@ -312,8 +312,9 @@ with sync_playwright() as app:
     p.get_by_text('Журнал забегов',exact=True).click()
     assert p.locator('#logEntries p').count()==2
     p.keyboard.press('Escape')
+    p.click('#modes')
     p.click('#dojo')
-    assert p.locator('.duel').count()==7
+    assert p.locator('.duel').count()==10
     p.locator('.duel').nth(4).click()
     p.wait_for_function("playingTrack?.key==='dragon' && playingTrack.node.loop", timeout=5000)
     assert p.evaluate("""() => {
@@ -532,7 +533,7 @@ with sync_playwright() as app:
     a = boot(browser, 980, 490, True)
     a.tap('#scores')
     a.get_by_text("Альбом странствий", exact=False).tap()
-    assert a.locator('.destination:disabled').count() == 6
+    assert a.locator('.destination:disabled').count() == 8
     assert a.evaluate("""() => {
         if(!validSave(snapshot()))return false;
         for(let i=0;i<7;i++){
@@ -550,11 +551,11 @@ with sync_playwright() as app:
             recordStop();recordStop();
             if(collected(0)!==i+1||!unlocked((i+1)%7))return false;
         }
-        const invalid=structuredClone(snapshot());invalid.legacy.stamps[1]=128;
+        const invalid=structuredClone(snapshot());invalid.legacy.stamps[1]=1024;
         if(validSave(invalid))return false;
         saveLegacy();album();return true;
     }""")
-    a.locator('.destination').last.tap()
+    a.locator('.destination').nth(6).tap()
     assert a.evaluate('hero.origin===6 && hero.badges===7 && wave===1')
     a.evaluate("""() => {
         hero.skills=Array.from(skillRegistry.keys()).slice(0,4);
@@ -879,6 +880,7 @@ with sync_playwright() as app:
       if(fire(2,2,[[120,0],[210,0],[370,0]])!=="10,6,0")return false;
       home();return true;
     }""")
+    raid.tap('#modes')
     raid.tap('#raid')
     raid.locator('.raidRow button').nth(1).tap()
     raid.locator('.raidRow button').last.tap()
@@ -979,6 +981,25 @@ with sync_playwright() as app:
             assert phone.evaluate("!hero.focus&&!hero.recharge")
     assert phone.evaluate("hero.recharge>20&&!!hero.special")
     phone.close()
-    browser.close()
     assert not errors, errors
     print('Standalone desktop and touch checks passed')
+
+
+if __name__ == "__main__":
+    import argparse
+    from update_checks import update_checks
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--update", action="store_true", help="Only run version 10 checks")
+    args = parser.parse_args()
+    with sync_playwright() as app:
+        browser = app.chromium.launch(executable_path=which('chromium'))
+        try:
+            if not args.update:
+                classic_checks(browser)
+            update_checks(browser, boot)
+            assert not errors, errors
+            print("Islands, equipment, progression, saves, mobile and boss series checks passed")
+        finally:
+            browser.close()
+            server.shutdown()

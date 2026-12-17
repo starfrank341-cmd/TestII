@@ -2,3 +2,12 @@
 !/dist/ronin.html
 !/dist/ronin-itch.zip
 __pycache__/
+
+!/dist/ronin.apk
+!/dist/ronin.apk.sha256
+*.keystore
+*.jks
+*.p12
+*.pass
+*.idsig
+android/local.properties

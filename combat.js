@@ -14,7 +14,9 @@ function manualCombat(h, angle, charged, combo, enemies) {
   const kind = h.kind,
     bonus = Math.min(3, Math.max(0, h.power - (kind === 1 ? 1 : 2)));
   const power =
-    (charged ? [9, 7, 10] : [4, 3, 4])[kind] + bonus + (combo ? 2 : 0);
+    (charged ? [9, 7, 10] : [4, 3, 4])[kind] +
+    bonus +
+    (combo ? comboBonus(h) : 0);
   const quick = h.style === 1 && !charged,
     focused = h.style === 2 && charged;
   const reach = strikeReach(kind, charged);
@@ -110,6 +112,7 @@ function manualCombat(h, angle, charged, combo, enemies) {
         if (dist(e, tip) <= 104 + e.r) hurt(e, 5, 180, true);
     }
   }
+  gearStrike(h, a, charged);
   return true;
 }
 
@@ -164,7 +167,7 @@ function releaseStrike(source) {
   hero.strikeCD =
     (charged ? 2.45 : 1.45) *
     (hero.skills.includes("Попутный ветер") ? 0.85 : 1);
-  if (boost) label(hero.x, hero.y - 74, "Рывок · +2");
+  if (boost) label(hero.x, hero.y - 74, "Рывок · +" + comboBonus(hero));
   hero.strikeCombo = 0;
   tone(560, charged ? 80 : 210, 0.18, 0.05);
 }
@@ -233,7 +236,7 @@ function strikeHud() {
       : strikePress
         ? "Заряд"
         : hero.strikeCombo > 0
-          ? "Удар +2"
+          ? "Удар +" + comboBonus(hero)
           : "Удар";
   if (touch) {
     if (strikeButton.textContent !== state) strikeButton.textContent = state;

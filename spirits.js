@@ -8,14 +8,34 @@ const encounters = [
   ["Небесный дракон", "Дракон", "Уйди со всех зелёных лучей"],
   ["Хозяин прилива", "Прилив", "К удару встань между золотыми линиями"],
   ["Хранительница весны", "Весна", "Уйди от ! · Бирюзовый » вернёт рывок"],
+  ["Журавль ветров", "Журавль", "Шагни в просвет между полосами ветра"],
+  ["Краб самоцветов", "Краб", "Рывок в кристалл ранит краба"],
+  ["Лев рассвета", "Лев", "Ищи просветы или стой в центре"],
 ];
 function encounter() {
-  return (chapter + (hero?.origin || 0)) % encounters.length;
+  return region().id;
 }
 function spiritCell() {
-  return [-1, 0, 1, -1, 2, 3, 4][encounter()];
+  return [-1, 0, 1, -1, 2, 3, 4, 5, 6, 7][encounter()];
 }
 function spiritImage(ctx, cell, size) {
+  if (cell >= 5) {
+    const sheet = $("#wardens"),
+      w = sheet.naturalWidth / 3;
+    if (w)
+      ctx.drawImage(
+        sheet,
+        (cell - 5) * w + 1,
+        0,
+        w - 2,
+        sheet.naturalHeight,
+        -size / 2,
+        -size / 2,
+        size,
+        size,
+      );
+    return;
+  }
   const sheet = cell >= 3 ? $("#guardians") : $("#spirits"),
     w = sheet.naturalWidth / (cell >= 3 ? 2 : 3);
   if (cell >= 3) cell -= 3;
@@ -34,7 +54,8 @@ function castSpirit(e) {
     lines: [],
     spirits: [],
   };
-  if (kind >= 5) specialCast(cast);
+  if (islandRoute(kind)) islandPattern(cast, e);
+  else if (kind >= 5) specialCast(cast);
   else if (kind === 1) {
     for (const offset of second ? [-300, -150, 0, 150, 300] : [-174, 0, 174])
       cast.lines.push({ a: 0, offset, width: 36 });
@@ -60,10 +81,12 @@ function castSpirit(e) {
 function moveSpirit(e, dt) {
   const p = e.cast;
   if (p) {
+    breakCrystal(p, e);
     const before = p.life;
     p.life -= dt;
     if (before > 0 && p.life <= 0) {
-      if (p.kind >= 5) resolveSpecial(p);
+      if (islandRoute(p.kind)) resolveIslandPattern(p);
+      else if (p.kind >= 5) resolveSpecial(p);
       for (const { a, offset, width } of p.lines) {
         const across =
           (hero.y - p.y) * Math.cos(a) - (hero.x - p.x) * Math.sin(a);
@@ -101,6 +124,7 @@ function moveSpirit(e, dt) {
   if (dist(hero, e) < e.r + 12) damage(bossName());
 }
 function drawCast(p) {
+  if (islandRoute(p.kind)) return paintIslandPattern(p);
   if (p.kind >= 5) return paintSpecial(p);
   const ink = p.kind === 1 ? "#13549b" : "#005842",
     light = p.kind === 1 ? "#87ecff" : "#95ffb1";
@@ -285,15 +309,7 @@ function showLog() {
             [
               "Скачать журнал",
               () => {
-                const a = document.createElement("a");
-                a.href = URL.createObjectURL(
-                  new Blob([JSON.stringify(history4, null, 2)], {
-                    type: "application/json",
-                  }),
-                );
-                a.download = "ronin-runs.json";
-                a.click();
-                setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+                exportJson("ronin-runs.json", history4);
               },
               "primary",
             ],
@@ -351,7 +367,7 @@ function dojo() {
       '<canvas width="86" height="86"></canvas><span><b>' +
         name +
         "</b><small>Волна " +
-        (i + 1) * 5 +
+        (islandRoute(i) ? i - mainlandCount + 1 : i + 1) * 5 +
         " · " +
         hint +
         "</small></span>",
@@ -363,7 +379,7 @@ function dojo() {
   document.querySelectorAll(".duel canvas").forEach((el, i) => {
     const ctx = el.getContext("2d");
     ctx.translate(43, 43);
-    const cell = [-1, 0, 1, -1, 2, 3, 4][i];
+    const cell = [-1, 0, 1, -1, 2, 3, 4, 5, 6, 7][i];
     if (cell >= 0) spiritImage(ctx, cell, 80);
     else if (atlas.naturalWidth) {
       if (i === 3) ctx.filter = "hue-rotate(260deg)";
@@ -373,7 +389,8 @@ function dojo() {
 }
 function practice(index) {
   resetRun();
-  chapter = index;
+  hero.origin = islandRoute(index) ? mainlandCount : 0;
+  chapter = index - hero.origin;
   wave = 4;
   hero.practice = true;
   hero.charm = -1;
@@ -399,12 +416,12 @@ function practice(index) {
     "Песочные часы",
     "Сила",
   ];
-  hero.skills = kit.slice(0, 4 * (index + 1));
+  hero.skills = kit.slice(0, 4 * (chapter + 1));
   for (const name of hero.skills) skillRegistry.get(name)();
   nextWave();
 }
 function practiceResult(won, retired = false) {
-  const index = chapter;
+  const index = encounter();
   dialog(
     "result",
     won
