@@ -130,6 +130,7 @@ function cancelStrike() {
   strikePress = null;
 }
 function beginStrike(source, point) {
+  if (!drillAllows(1)) return false;
   if (
     mode !== "run" ||
     hero.hp <= 0 ||
@@ -163,6 +164,11 @@ function releaseStrike(source) {
   if (!manualCombat(hero, angle, charged, boost, foes)) {
     label(hero.x, hero.y - 70, "Нет цели");
     return;
+  }
+  hero.moves[charged ? 1 : 0]++;
+  if (hero.drill) {
+    hero.drill.miss = charged;
+    drillAttempt(!hero.drill.guard.armored);
   }
   hero.strikeCD =
     (charged ? 2.45 : 1.45) *

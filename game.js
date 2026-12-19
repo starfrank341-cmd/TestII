@@ -140,11 +140,14 @@ function change(next) {
   if (mode === "run" && next !== "run") acc = 0;
   if (hero) {
     hero.focus = null;
-    if (!["pause", "run", "layout", "guide", "paths"].includes(next))
+    if (!["pause", "run", "layout", "guide", "paths", "retire"].includes(next))
       hero.special = null;
   }
   cancelStrike();
   mode = next;
+  if (mode === "run" && hero.drill)
+    document.body.dataset.drill = hero.drill.phase;
+  else delete document.body.dataset.drill;
   keys.clear();
   stick = null;
   const home =
@@ -221,23 +224,25 @@ function home() {
   if (typeof refreshMenu === "function") refreshMenu();
   menuArt();
 }
-$("#how").onclick = () =>
+$("#how").onclick = () => {
   dialog(
     "rules",
     "Как играть",
     `
-<div class="rules"><p>Каждую пятую волну выходит босс. Победи его и реши, идти ли дальше со всеми усилениями. Герои автоматически атакуют врагов. В походе и на островах за каждую волну ты получаешь опыт. После первой волны открой снаряжение в меню и надень сюрикен.</p>
+<button id="learn">Урок за 3 шага · рывок, удар и приём</button><div class="rules"><p>Каждую пятую волну выходит босс. Победи его и реши, идти ли дальше со всеми усилениями. Герои автоматически атакуют врагов. В походе и на островах за каждую волну ты получаешь опыт. После первой волны открой снаряжение в меню и надень сюрикен.</p>
 <p><b>Удар</b> — F, правая кнопка мыши или кнопка «Удар». Нажми для быстрой атаки. Удерживай 0,55 с и отпусти для пробития щита. На телефоне тяни от кнопки для прицеливания. Сразу после рывка удар наносит на 2 урона больше.</p>
 <p><b>Движение</b> — WASD, стрелки или веди пальцем по экрану.</p>
 <p><b>Рывок</b> — пробел по ходу движения, щелчок мышью к цели или кнопка » на экране. Зелёная метка под героем означает готовность. Повторяй рывки через троих каждые 2,5 секунды для серии и дополнительных очков. Пройди сквозь трёх врагов, чтобы сразу повторить рывок и вернуть 1 жизнь (исцеление раз за волну).</p>
 <p><b>Алые искры</b> — собери 10 для взрыва вокруг героя. Враги, побеждённые взрывом искр, не оставляют искр. После второй волны выбери школу удара до конца похода. После каждой волны выбери усиление и восстанови 1 жизнь. Перед боссом вернутся все жизни. Выйди из цветных кругов до удара стихии.</p>
-<p><b>Поручения</b> выдаются автоматически на главу. Следи за счётчиком под таймером. За выполнение сразу получишь 2 нефрита. После босса выбери дар или проклятие, поручение действует при любом выборе.</p><p><b>Особый приём</b> — E или круглая кнопка рядом с рывком. Нажми и отпусти для быстрого приёма. Удерживай 0,55 с до сигнала и отпусти для усиленного. Он восстанавливается на 25% дольше. Подробности на паузе.</p><p><b>Тануки</b> появляется на второй волне главы. Дважды пройди сквозь него рывком и получи награду. Первый рывок сразу восстановится.</p><p><b>Кицунэ</b> — собери три золотые печати на арене. Лиса будет атаковать ближайшего врага до конца волны.</p><p><b>Пауза</b> — Esc или кнопка Ⅱ.</p></div>`,
+<p><b>Поручения</b> выдаются автоматически на главу. Следи за счётчиком под таймером. За выполнение сразу получишь 2 нефрита. После босса выбери дар или проклятие, поручение действует при любом выборе.</p><p><b>Особый приём</b> — E или круглая кнопка рядом с рывком. Нажми и отпусти для быстрого приёма. Удерживай 0,55 с до сигнала и отпусти для усиленного. Он восстанавливается на 25% дольше. Подробности на паузе.</p><p><b>Врата ветра</b> иногда открываются на третьей волне главы. Прорвись рывком через бирюзовое кольцо за 7 секунд. Вражеские снаряды исчезнут, враги замедлятся на 2 секунды, рывок сразу восстановится.</p><p><b>Тануки</b> появляется на второй волне главы. Дважды пройди сквозь него рывком и получи награду. Первый рывок сразу восстановится.</p><p><b>Кицунэ</b> — собери три золотые печати на арене. Лиса будет атаковать ближайшего врага до конца волны.</p><p><b>Пауза</b> — Esc или кнопка Ⅱ.</p></div>`,
     [
       ["Начать забег", start, "primary"],
       ["Враги", () => guide($("#how").onclick)],
     ],
     home,
   );
+  $("#learn").onclick = startDrill;
+};
 $("#scores").onclick = () =>
   dialog(
     "scores",
@@ -272,6 +277,7 @@ $("#scores").onclick = () =>
         album,
         "primary",
       ],
+      ["Достижения · " + trailCount() + "/4", trailMenu],
       ["Семь хранителей", sanctuary],
       ["Журнал забегов", showLog],
       ["В меню", home],
@@ -281,10 +287,34 @@ $("#scores").onclick = () =>
 function resume() {
   change("run");
 }
+function describeKit(h) {
+  const entries = [];
+  const counts = new Map();
+  for (const n of h.skills) counts.set(n, (counts.get(n) || 0) + 1);
+  for (const path of paths) {
+    const alt = alternate(path.key);
+    if (!h[path.key] && !alt) continue;
+    const [name, desc] = alt ? branches[path.key] : [path.name, path.desc];
+    entries.push("<b>★ " + name + "</b> · " + describeEffect(desc, h.kind));
+  }
+  for (const [name, count] of counts) {
+    const u = skillCards.get(name);
+    if (!u) continue;
+    const evolved = name === "Тень ронина" && (h.echo || alternate("echo"));
+    entries.push(
+      "<b>" +
+        name +
+        (count > 1 ? " ×" + count : "") +
+        "</b> · " +
+        (evolved ? "Эффект заменён эволюцией." : describeEffect(u[2], h.kind)),
+    );
+  }
+  return entries.join("<br>");
+}
 function pauseDetails(h) {
   const k = h.kind,
     gear = kitSummary(),
-    current = skillList();
+    current = describeKit(h);
   const gearDetails =
     (campaign(h) || h.circuit) && h.kit
       ? h.kit.slots
@@ -345,7 +375,11 @@ function pause() {
               pause();
             }),
         ],
-        ["Завершить забег", confirmRetire, "retire"],
+        [
+          hero.drill ? "Выйти из урока" : "Завершить забег",
+          confirmRetire,
+          "retire",
+        ],
       ],
       resume,
     );
@@ -372,18 +406,70 @@ window.addEventListener("blur", pause);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) pause();
 });
+// Render for the actual fighter. A saved run or daily can use a different
+// hero from the portrait in the main menu. Keep the saved card IDs stable.
+const shadowRules = { power: 3, solo: 7, reach: 120, speed: 620 };
+function describeEffect(effect, kind) {
+  return typeof effect === "function" ? effect(kind) : effect;
+}
+function shadowText(kind, side) {
+  const direction = side === "mirror" ? "назад" : "вперёд";
+  const { power, solo, reach } = shadowRules;
+  const trigger = kind === 1 ? "С обычной сферой" : "При ближней автоатаке";
+  if (side === "echo")
+    return (
+      trigger +
+      " летят 3 тени веером. " +
+      (kind === 1 ? "Бьют после " + reach + " ед. пути. " : "") +
+      "Одна цель получает до " +
+      power +
+      " урона за залп."
+    );
+  if (side === "solo")
+    return (
+      trigger +
+      " летит одна тень вперёд на " +
+      solo +
+      " урона. " +
+      (kind === 1 ? "Бьёт после " + reach + " ед. пути. " : "") +
+      "«Зеркало» бьёт на " +
+      power +
+      "."
+    );
+  return (
+    trigger +
+    " летит сквозная тень " +
+    direction +
+    ". " +
+    power +
+    " урона" +
+    (kind === 1 ? " после " + reach + " ед. пути." : ".")
+  );
+}
+function attackText(kind) {
+  return kind === 1 ? "Ближняя автоатака и обычная сфера" : "Ближняя автоатака";
+}
 const upgrades = [
   [
     "風",
     "Попутный ветер",
-    "Автоатаки на 30% чаще. Перезарядка ручного удара −15%",
+    (kind) =>
+      (kind === 1 ? "Автоатаки и сферы" : "Автоатаки") +
+      " на 30% чаще. Перезарядка ручного удара −15%",
     () => (hero.rate *= 0.77),
   ],
-  ["月", "Лунный серп", "Радиус удара +35%", () => (hero.range *= 1.35)],
+  [
+    "月",
+    "Лунный серп",
+    (kind) =>
+      "Радиус ближней автоатаки +35%." +
+      (kind === 1 ? " Дальность сфер прежняя." : ""),
+    () => (hero.range *= 1.35),
+  ],
   [
     "火",
     "Дух огня",
-    "Автоатака и ручной удар +1. Для ручного удара предел +3",
+    (kind) => attackText(kind) + " +1 к урону. Ручной удар +1, максимум +3.",
     () => hero.power++,
   ],
   [
@@ -398,7 +484,7 @@ const upgrades = [
   [
     "命",
     "Второе дыхание",
-    "+2 жизни, полное исцеление. При полном здоровье удары наносят +1 урона",
+    "+2 жизни, полное исцеление. При полных жизнях +1 к ближней автоатаке.",
     () => {
       hero.hp = hero.max += 2;
       hero.vigor = true;
@@ -416,7 +502,7 @@ const upgrades = [
   [
     "影",
     "Тень ронина",
-    "Одна сквозная тень вперёд. У Аи летит со сферой и бьёт только вдали.",
+    (kind) => shadowText(kind, "shadow"),
     () => (hero.shadow = true),
   ],
   [
@@ -443,7 +529,7 @@ const advanced = [
   [
     "鏡",
     "Зеркало",
-    "Добавляет тень назад. У Аи летит со сферой и бьёт только вдали.",
+    (kind) => shadowText(kind, "mirror"),
     () => (hero.mirror = true),
   ],
   [
@@ -466,16 +552,18 @@ const advanced = [
   ],
 ];
 const mastery = [
-  ["力", "Сила", "Урон удара +1", () => hero.power++],
+  [
+    "力",
+    "Сила",
+    (kind) => attackText(kind) + " +1 к урону. Ручной удар +1, максимум +3.",
+    () => hero.power++,
+  ],
   ["嵐", "Буря", "Урон рывка +4", () => (hero.force += 4)],
   ["炎", "Пламя", "Урон взрыва +8", () => (hero.nova += 8)],
 ];
-const skillRegistry = new Map(
-  [...upgrades, ...advanced, ...relics, ...legends, ...mastery].map((u) => [
-    u[1],
-    u[3],
-  ]),
-);
+const allSkills = [...upgrades, ...advanced, ...relics, ...legends, ...mastery];
+const skillCards = new Map(allSkills.map((u) => [u[1], u]));
+const skillRegistry = new Map(allSkills.map((u) => [u[1], u[3]]));
 const paths = [
   {
     key: "siphon",
@@ -487,13 +575,13 @@ const paths = [
     key: "blizzard",
     name: "Буран",
     pair: ["Иней", "Клинок ветра"],
-    desc: "Рывок через троих замедляет врагов на 3 секунды и усиливает следующий удар вблизи на 5.",
+    desc: "Рывок через троих замедляет врагов на 3 секунды и усиливает следующую ближнюю автоатаку на 5.",
   },
   {
     key: "sun",
     name: "Солнечный круг",
     pair: ["Дух огня", "Лунный серп"],
-    desc: "Каждый третий удар вызывает вторую волну с удвоенным радиусом.",
+    desc: "Каждая третья ближняя автоатака вызывает вторую волну удвоенного радиуса.",
   },
   {
     key: "storm",
@@ -505,7 +593,7 @@ const paths = [
     key: "echo",
     name: "Хор теней",
     pair: ["Попутный ветер", "Тень ронина"],
-    desc: "Три тени летят веером. Каждая цель получает 3 урона только один раз за залп.",
+    desc: (kind) => shadowText(kind, "echo"),
   },
   {
     key: "spring",
@@ -561,6 +649,7 @@ function suspendRun() {
     revived: !!hero.revived,
     longest: hero.longest,
     dashCount: hero.dashCount,
+    moves: hero.moves.slice(),
     recharge: hero.recharge,
     style: hero.style ?? 0,
     branches: hero.branches.slice(),
@@ -610,6 +699,7 @@ $("#continue").onclick = () => {
   hero.revived = !!data.revived;
   hero.longest = data.longest ?? 0;
   hero.dashCount = data.dashCount ?? 0;
+  if (validMoves(data.moves)) hero.moves = data.moves.slice();
   hero.recharge = data.recharge ?? 0;
   hero.saved = true;
   hero.charge = data.charge;
@@ -739,6 +829,7 @@ function saveLegacy() {
     );
   }
   syncForge();
+  if (!validTrail(legacy)) delete legacy.trail;
   try {
     localStorage.roninLegacy = JSON.stringify(legacy);
   } catch {
@@ -831,6 +922,7 @@ function showRoster() {
 }
 $("#pick").onclick = showRoster;
 function showPaths(back, active = false) {
+  const kind = active ? hero.kind : legacy.chosen;
   dialog(
     "paths",
     "Эволюции",
@@ -846,12 +938,12 @@ function showPaths(back, active = false) {
               .map((n) => (active && hero.skills.includes(n) ? "✓ " + n : n))
               .join(" + ") +
             "</p><small>" +
-            p.desc +
+            describeEffect(p.desc, kind) +
             "</small><p><b>" +
             branches[p.key][0] +
             (active && alternate(p.key) ? " ✓" : "") +
             "</b></p><small>" +
-            branches[p.key][1] +
+            describeEffect(branches[p.key][1], kind) +
             "</small></div>",
         )
         .join(""),
@@ -926,12 +1018,15 @@ function shadowVolley(h, a) {
     shots.push({
       x: h.x,
       y: h.y,
-      vx: 620 * Math.cos(a + offset),
-      vy: 620 * Math.sin(a + offset),
+      vx: shadowRules.speed * Math.cos(a + offset),
+      vy: shadowRules.speed * Math.sin(a + offset),
       hits,
       // Aya's shadows must travel out of melee range before dealing damage.
-      power: offset === 0 && alternate("echo") ? 7 : 3,
-      safeTravel: h.kind === 1 ? 120 : 0,
+      power:
+        offset === 0 && alternate("echo")
+          ? shadowRules.solo
+          : shadowRules.power,
+      safeTravel: h.kind === 1 ? shadowRules.reach : 0,
     });
 }
 
@@ -955,7 +1050,7 @@ function offerSkills(replace) {
   choices = rollSkills(previous);
   dialog(
     "reward",
-    "Выбери усиление",
+    "Выбери усиление · " + roster[hero.kind].name,
     '<div class="rewardInfo"><p>Волна ' +
       totalWave() +
       (veteran() ? " · +2 ◆ · Всего " : " · +1 ◆ · Всего ") +
@@ -984,7 +1079,7 @@ function offerSkills(replace) {
           "<b>" +
           name +
           "</b><small>" +
-          desc +
+          describeEffect(desc, hero.kind) +
           "</small>" +
           evolutionHint(name) +
           "</span>",
@@ -1040,6 +1135,7 @@ function saveRun() {
   } catch {}
 }
 function finish(win, retired = false) {
+  if (hero.drill) return home();
   if (hero.circuit) return circuitResult(win, retired);
   if (hero.raid) return endRaid(false, retired ? "Рейд прерван" : "Герой пал");
   if (hero.practice) return practiceResult(win, retired);
@@ -1120,6 +1216,7 @@ function resetRun(kind = legacy.chosen) {
     recharge: 0,
     longest: 0,
     dashCount: 0,
+    moves: [0, 0, 0, 0],
     thunder: 0,
     rings: 0,
     phase: 0,
@@ -1188,6 +1285,8 @@ function nextWave() {
           count: 0,
         }
       : null;
+  if (campaign() && wave === 3 && !hero.omen && Math.random() < 0.3)
+    hero.omen = { gate: true, wait: 8, x: W * 0.5, y: H * 0.53, r: 27 };
   prepareWave();
   remaining = duration();
   spawnIn = 0.85;
@@ -1277,6 +1376,7 @@ function crossesDash(e, x, y, h) {
   return Math.hypot(e.x - x - t * dx, e.y - y - t * dy) < e.r + 32;
 }
 function dash(a) {
+  if (!drillAllows(0)) return;
   const h = hero;
   if (mode !== "run" || h.special || h.cd > 0 || h.dash > 0) return;
   let [x, y] = movement();
@@ -1302,6 +1402,7 @@ function dash(a) {
     hits: new Set(),
   });
   h.dashCount++;
+  h.traceStep = 0;
   if (h.hourglass && h.dashCount % 3 === 0) {
     h.cd = 0;
     label(h.x, h.y - 55, "Часы · ещё рывок");
@@ -1999,7 +2100,7 @@ function hurt(e, power, push, pierce = false, drop = true) {
         label(
           clamp(e.x, 90, W - 90),
           Math.max(130, e.y - 44),
-          "Щит · рывок!",
+          hero.drill ? "Удерживай удар!" : "Щит · рывок!",
           "#196ead",
         );
       }
@@ -2330,7 +2431,7 @@ function step(dt) {
   tickArt(dt);
   dailyTick();
   const before = Math.ceil(remaining);
-  remaining -= dt;
+  if (!hero.drill) remaining -= dt;
   if (remaining > 0 && before <= 6 && before !== Math.ceil(remaining))
     tone(500 + (6 - before) * 70, 420, 0.15, 0.035);
 
@@ -2345,7 +2446,7 @@ function step(dt) {
     return;
   }
   if (hero.raid) raidTick(dt);
-  else {
+  else if (!hero.drill) {
     waveReinforcements(dt);
     events(dt);
     omenTick(dt);
@@ -2410,7 +2511,7 @@ function step(dt) {
   if (h.cd > 0 && h.cd <= dt) tone(680, 900, 0.12, 0.028);
   h.cd -= dt;
   h.slow -= dt;
-  let [x, y] = h.special ? [0, 0] : movement();
+  let [x, y] = h.special || h.drill ? [0, 0] : movement();
   const rushing = h.dash > 0;
   if (rushing) {
     h.dash -= dt;
@@ -2441,6 +2542,23 @@ function step(dt) {
   h.running = !rushing && travel > 0.001;
   if (h.running) h.walk += (travel * TAU) / [66, 60, 62][h.kind];
   if (rushing) {
+    if (legacy.trail && !quietMotion.matches) {
+      // Space the marks by distance, independent of the frame rate.
+      const offset = 1460 * (0.165 - h.dash);
+      while (h.traceStep < 6 && offset >= h.traceStep * 41) {
+        const back = Math.min(travel, offset - h.traceStep * 41);
+        effect("trace", h.x - x * back, h.y - y * back, 0.46, {
+          index: h.traceStep++,
+          id: legacy.trail,
+        });
+      }
+    }
+    if (
+      h.omen?.gate &&
+      h.omen.active &&
+      crossesDash(h.omen, beforeX, beforeY, h)
+    )
+      openWindGate();
     for (const e of foes)
       if (
         e.hp > 0 &&
@@ -2563,7 +2681,8 @@ function step(dt) {
     s.x += s.vx * t;
     s.y += s.vy * t;
     if (s.hits) {
-      if (s.safeTravel > 0 && (s.safeTravel -= 620 * t) > 0) continue;
+      if (s.safeTravel > 0 && (s.safeTravel -= shadowRules.speed * t) > 0)
+        continue;
       for (const e of foes)
         if (e.hp > 0 && !s.hits.has(e.id) && dist(s, e) < e.r + 12) {
           hurt(e, s.power || 3, 95);
@@ -2614,13 +2733,15 @@ function step(dt) {
     if (e.hp > 0) {
       const x = e.x,
         y = e.y;
-      moveEnemy(e, slow);
+      if (!h.drill) moveEnemy(e, slow);
+      else e.flash = Math.max(0, e.flash - slow);
       advanceGait(e, x, y, slow);
     }
   }
   foes = foes.filter((e) => e.hp > 0);
   tickEffects(dt);
-  if (h.hp <= 0) beginScene("fallen");
+  if (h.drill) tickDrill(dt);
+  else if (h.hp <= 0) beginScene("fallen");
 }
 function tickEffects(dt) {
   for (const f of fx) {
@@ -2974,6 +3095,8 @@ function paintFx(f) {
       );
   } else if (f.kind === "trail") {
     dashEcho(c, f, t);
+  } else if (f.kind === "trace") {
+    drawTrace(c, f.id, f.index, t);
   } else if (f.kind === "text") {
     c.globalAlpha = Math.min(1, (1 - t) * 4);
     text(f.msg, 0, -45 * t, 20, f.color);
@@ -3058,6 +3181,7 @@ function dashIndicator() {
   }
 }
 function waveIndicator(boss) {
+  if (hero.drill) return drawDrill();
   const w = Math.min(
     W - (W < 860 ? 402 : W < 950 ? 470 : 650),
     wave === 5 ? 490 : 320,

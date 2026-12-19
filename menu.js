@@ -3,6 +3,12 @@
 function nextGoal() {
   const k = legacy.chosen,
     f = legacy.forge;
+  if (!f.levels[0] && !stats.runs) {
+    try {
+      if (!localStorage.roninLesson)
+        return [-1, "Урок · 3 шага", "Освой приёмы", startDrill];
+    } catch {}
+  }
   if (!f.levels[0])
     return [0, "Награда за первую волну", "Алый сюрикен", () => forgeScreen(0)];
   if (f.equipped[k][0] < 0)

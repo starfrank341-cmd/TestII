@@ -93,9 +93,12 @@ function workshop() {
 }
 $("#shop").onclick = workshop;
 function technique(charged = false) {
+  if (!drillAllows(2)) return;
   if (mode !== "run" || hero.hp <= 0 || hero.special || hero.recharge > 0)
     return;
   const h = hero;
+  if (h.drill) drillAttempt(charged);
+  h.moves[charged ? 3 : 2]++;
   h.swing = 0.28;
   h.flourish = flourishDuration[h.kind];
   h.recharge =
@@ -241,7 +244,7 @@ function dailyMenu() {
       " · " +
       path.name +
       "</b></div><p>Продержись 75 секунд. Через 25 секунд начнут падать осколки льда, а через 50 появится стена.</p><p>" +
-      path.desc +
+      describeEffect(path.desc, kind) +
       "</p><p><b>" +
       arts[kind][0] +
       "</b> · " +
@@ -352,6 +355,7 @@ function validSave(save) {
     (l.looks ?? 0) > 7 ||
     (l.looks ?? 0) & ~(l.trials ?? 0) ||
     !validGear(l, l.seven ?? 0) ||
+    !validTrail(l) ||
     !count(l.jade) ||
     !Array.isArray(l.owned) ||
     !l.owned.every(heroId) ||
@@ -402,6 +406,7 @@ function validSave(save) {
     Number.isFinite(cp.time) &&
     cp.time >= 0 &&
     count(cp.dashCount ?? 0) &&
+    (cp.moves === undefined || validMoves(cp.moves)) &&
     count(cp.longest ?? 0) &&
     Number.isFinite(cp.recharge ?? 0) &&
     [...l.charms, -1].includes(cp.charm ?? -1) &&

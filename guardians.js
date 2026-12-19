@@ -242,16 +242,18 @@ function omenTick(dt) {
   if (!z.active) {
     z.active = true;
     announce(
-      z.star
-        ? "Звездопад · Собери три звезды"
-        : "Родник · Войди в золотой круг",
+      z.gate
+        ? "Врата ветра · Рывок сквозь кольцо"
+        : z.star
+          ? "Звездопад · Собери три звезды"
+          : "Родник · Войди в золотой круг",
     );
   }
   if (z.wait < -7) {
     hero.omen = null;
     return;
   }
-  if (dist(z, hero) > 49) return;
+  if (z.gate || dist(z, hero) > 49) return;
   if (z.star && ++z.count < 3) {
     z.x = W * (z.count === 1 ? 0.7 : 0.5);
     z.y = H * (z.count === 1 ? 0.65 : 0.42);
@@ -270,9 +272,36 @@ function omenTick(dt) {
   chime();
   hero.omen = null;
 }
+function openWindGate() {
+  const z = hero.omen;
+  hero.omen = null;
+  hero.cd = 0;
+  hero.slow = Math.max(hero.slow, 2);
+  shots = shots.filter((s) => s.hits);
+  effect("nova", z.x, z.y, 0.35, { r: 160, mist: true });
+  announce("Ветер · Замедление и ещё рывок!");
+  chime();
+}
 function drawOmen() {
   const z = hero.omen;
   if (!z?.active) return;
+  if (z.gate) {
+    oval(c, "#12353fba", z.x, z.y, 49);
+    ring(z.x, z.y, 49, "#69ffda", 6, 0, (TAU * (7 + z.wait)) / 7);
+    for (const dx of [-16, 2])
+      line(
+        c,
+        "#b2ffef",
+        6,
+        z.x + dx,
+        z.y - 15,
+        z.x + dx + 14,
+        z.y,
+        z.x + dx,
+        z.y + 15,
+      );
+    return;
+  }
   oval(c, "#70421bba", z.x, z.y, 49);
   ring(z.x, z.y, 49, "#ffde70", 5, 0, (TAU * (7 + z.wait)) / 7);
   text(z.star ? "★ " + (z.count + 1) + "/3" : "+ ♥", z.x, z.y, 22, "#fff9b8");

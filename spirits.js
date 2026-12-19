@@ -159,7 +159,7 @@ const relics = [
   [
     "血",
     "Клятва крови",
-    "Когда осталось не больше половины жизней, удары вблизи наносят +3 урона.",
+    "Когда осталось не больше половины жизней, ближняя автоатака наносит +3 урона.",
     () => (hero.blood = true),
   ],
   [
@@ -177,7 +177,7 @@ const relics = [
   [
     "霜",
     "Иней",
-    "Рывок замедляет врагов на 1 с. Во время замедления удары вблизи наносят +2 урона.",
+    "Рывок замедляет врагов на 1 с. Во время замедления ближняя автоатака наносит +2 урона.",
     () => (hero.frost = true),
   ],
 ];
@@ -280,6 +280,13 @@ try {
   const rows = JSON.parse(localStorage.roninLog || "[]");
   if (Array.isArray(rows)) history4 = rows.slice(0, 50);
 } catch {}
+function validMoves(moves) {
+  return (
+    Array.isArray(moves) &&
+    moves.length === 4 &&
+    moves.every((n) => Number.isSafeInteger(n) && n >= 0)
+  );
+}
 function logResult(reason) {
   const row = {
     hero: roster[hero.kind].name,
@@ -287,6 +294,10 @@ function logResult(reason) {
     seconds: Math.round(time),
     reason,
     chain: hero.longest,
+    version: 11,
+    origin: hero.origin,
+    dashes: hero.dashCount,
+    moves: hero.moves.slice(),
     skills: [
       ...hero.skills,
       ...hero.branches.map((k) => branches[k][0]),
@@ -321,7 +332,19 @@ function showLog() {
   );
   const box = $("#logEntries");
   if (!history4.length)
-    box.textContent = "Пока нет завершённых забегов в версии 4.0.";
+    box.textContent = "Здесь появятся твои завершённые забеги.";
+  const recent = history4.filter((r) => validMoves(r?.moves));
+  if (recent.length) {
+    const charged = recent.filter((r) => r.moves[1] || r.moves[3]).length;
+    const summary = document.createElement("div");
+    summary.textContent =
+      "Заряженные атаки за последние забеги · " +
+      charged +
+      " из " +
+      recent.length +
+      " забегов";
+    box.append(summary);
+  }
   const counts = new Map();
   for (const r of history4) {
     const el = document.createElement("p");
@@ -333,10 +356,27 @@ function showLog() {
       fmt(r.seconds) +
       " · " +
       r.reason +
-      " · Рывки ×" +
+      " · Серия ×" +
       r.chain;
     const list = document.createElement("small");
     const skills = Array.isArray(r.skills) ? r.skills : [];
+    if (validMoves(r.moves)) {
+      const [f, fc, e, ec] = r.moves,
+        info = document.createElement("small");
+      info.textContent =
+        "Рывков " +
+        r.dashes +
+        " · Ударов " +
+        (f + fc) +
+        " (с зарядом " +
+        fc +
+        ") · Приёмов " +
+        (e + ec) +
+        " (с зарядом " +
+        ec +
+        ")";
+      el.append(info);
+    }
     list.textContent = skills.join(" · ");
     for (const key of new Set(skills))
       counts.set(key, 1 + (counts.get(key) || 0));

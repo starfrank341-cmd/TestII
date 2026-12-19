@@ -990,7 +990,7 @@ if __name__ == "__main__":
     from update_checks import update_checks
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--update", action="store_true", help="Only run version 10 checks")
+    parser.add_argument("--update", action="store_true", help="Only run version 10 and 11 checks")
     args = parser.parse_args()
     with sync_playwright() as app:
         browser = app.chromium.launch(executable_path=which('chromium'))
@@ -999,7 +999,7 @@ if __name__ == "__main__":
                 classic_checks(browser)
             update_checks(browser, boot)
             assert not errors, errors
-            print("Islands, equipment, progression, saves, mobile and boss series checks passed")
+            print("Islands, equipment, saves, mobile, bosses, cards, lessons, wind gate and trails passed")
         finally:
             browser.close()
             server.shutdown()

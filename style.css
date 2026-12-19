@@ -2264,3 +2264,36 @@ body.loading nav {
     font-size: 11px;
   }
 }
+
+#panel #learn {
+  display:block;
+  margin: 0 auto .5em;
+  color: #fff1ba;
+  background: #18564b;
+  padding:.65em 1em;
+}
+body[data-drill="0"] #boost,
+body[data-drill="1"] #strikeButton,
+body[data-drill="2"] #technique {
+  outline: 4px solid #fff0a4;
+  outline-offset: 3px;
+  box-shadow: 0 0 25px 6px #ffb31c;
+}
+body[data-drill]:not([data-drill="0"]) #boost,
+body[data-drill]:not([data-drill="1"]) #strikeButton,
+body[data-drill]:not([data-drill="2"]) #technique { opacity:.38; }
+
+#panel .trailItem {
+  width: min(96%, 33em);
+  margin: .28em auto;
+  padding: .35em .6em;
+  display: flex;
+  align-items: center;
+  gap: .8em;
+  text-align: left;
+}
+.trailItem canvas {position:static;height:auto;flex-shrink:0;width: min(17%,5em); background:#23223a;border-radius:.35em}
+.trailItem strong {margin-left:auto;font-size:.86em}
+.trailItem small {display:block;font-size:.81em}
+#panel .trailItem.worn {background:#15584e;color:#ffe9ac}
+#panel .trailItem:disabled {opacity:.72;cursor:default}

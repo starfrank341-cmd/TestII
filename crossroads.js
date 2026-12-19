@@ -12,16 +12,13 @@ const branches = {
   ],
   sun: [
     "Солнечная стрела",
-    "Каждый третий удар вблизи выпускает сквозную стрелу на 9 урона.",
+    "Каждая третья ближняя автоатака выпускает сквозную стрелу на 9 урона.",
   ],
   storm: [
     "Громовой круг",
     "В конце каждого рывка взрыв бьёт на 7 урона в радиусе 145.",
   ],
-  echo: [
-    "Одинокая тень",
-    "Одна тень вперёд на 7 урона вместо 3. Зеркало остаётся обычным.",
-  ],
+  echo: ["Одинокая тень", (kind) => shadowText(kind, "solo")],
   spring: [
     "Прилив",
     "Каждый взрыв искр задевает врагов и убирает снаряды в радиусе 360 вместо 260.",
@@ -56,9 +53,13 @@ function forkAfterCard(name) {
     "Выбери эволюцию",
     "<p>" + p.pair.join(" + ") + "<br>Одна ветвь до конца похода</p>",
     [
-      [card("Основная", p.name, p.desc), afterRewardPick, "routeCard"],
       [
-        card("Альтернатива", title, desc),
+        card("Основная", p.name, describeEffect(p.desc, hero.kind)),
+        afterRewardPick,
+        "routeCard",
+      ],
+      [
+        card("Альтернатива", title, describeEffect(desc, hero.kind)),
         () => {
           hero.branches.push(p.key);
           afterRewardPick();
@@ -135,7 +136,7 @@ const shrines = [
 const curses = [
   [
     "Кровавый долг",
-    "Удары вблизи и сферы Аи получают +3 урона.",
+    (kind) => attackText(kind) + " +3 к урону.",
     "Нет автоматического лечения после первых трёх волн.",
     { power: 3, noRest: true },
   ],
@@ -199,8 +200,11 @@ function crossroads() {
   let seed = chapter;
   for (const char of runId) seed = (seed * 31 + char.charCodeAt(0)) >>> 0;
   const place = region(),
-    [title, gift, help, bonus] = shrines[place.id];
-  const [name, good, bad, cost] = curses[seed % curses.length];
+    [title, gift, giftText, bonus] = shrines[place.id];
+  const [name, bonusText, penaltyText, cost] = curses[seed % curses.length];
+  const help = describeEffect(giftText, hero.kind),
+    good = describeEffect(bonusText, hero.kind),
+    bad = describeEffect(penaltyText, hero.kind);
   const [key, goal, objective] = commissions[place.id];
   const enter = (name, desc, mods) => {
     hero.pact = {
@@ -219,6 +223,8 @@ function crossroads() {
       place.title +
       " · Глава " +
       (chapter + 1) +
+      " · " +
+      roster[hero.kind].name +
       " · Выбор на главу</p><div class=mission><b>Поручение · +2 ◆</b><br>" +
       objective +
       "<small>Действует с любым выбором. Награда начисляется автоматически.</small></div>",

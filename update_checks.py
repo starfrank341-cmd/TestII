@@ -1,4 +1,4 @@
-"""Version 10 integration tests. Uses the same embedded HTML as smoke.py."""
+"""Versions 10 and 11 integration tests. Uses the same embedded HTML as smoke.py."""
 
 
 def update_checks(browser, boot):
@@ -319,3 +319,129 @@ def update_checks(browser, boot):
         "mode==='pause'&&androidBack()&&mode==='run'&&androidBack()&&mode==='pause'"
     )
     island.close()
+
+    # A resumed run and the daily hero can differ from the selected portrait.
+    p = boot(browser, 568, 320, True)
+    p.set_default_timeout(10000)
+    assert p.evaluate("""() => {
+      const roll=rollSkills, date=today;
+      try{
+        for(let k=0;k<3;k++){
+          legacy.chosen=(k+1)%3;
+          resetRun(k);nextWave();
+          const correct=(node,trigger=k===1?"С обычной сферой":"При ближней автоатаке")=>{
+            const s=node.textContent;
+            if(!s.includes(trigger)||/undefined|=>|function /.test(s))throw Error(s);
+            if(k!==1&&/сфер|120 ед|Аи/.test(s))throw Error(s);
+          };
+          rollSkills=()=>[upgrades[6],advanced[0],upgrades[1]];
+          reward();
+          const cards=document.querySelectorAll(".choice");
+          correct(cards[0]);correct(cards[1]);
+          if((k===1)!==cards[0].textContent.includes("120 ед"))return false;
+          if([...cards].some(el=>el.scrollWidth>el.clientWidth+1))return false;
+          hero.skills=paths.find(p=>p.key==="echo").pair.slice();
+          forkAfterCard("Тень ронина");
+          document.querySelectorAll(".routeCard").forEach(el=>correct(el));
+          showPaths(home,true);correct($("#panel"));
+          today=()=>[6,10,2][k];dailyMenu();correct($("#panel"));
+          runId="a";chapter=1;wave=0;crossroads();
+          correct($(".curse"),k===1?"и обычная сфера":"Ближняя автоатака");
+          $(".curse").click();
+          pause();
+          correct($("#panel"));
+          if(!$("#panel").textContent.includes("Кровавый долг"))return false;
+          resume();
+          hero.shadow=true;hero.mirror=true;shots=[];
+          shadowVolley(hero,0);
+          if(shots.length!==4||shots.some(s=>s.safeTravel!==(k===1?120:0)))return false;
+          if(!shots.every(s=>s.hits===shots[0].hits))return false;
+        }
+        return true;
+      }finally{rollSkills=roll;today=date;}
+    }""")
+    p.close()
+
+    p = boot(browser, 812, 375, True)
+    p.set_default_timeout(12000)
+    p.tap("#nextGoal")
+    p.tap("#boost")
+    p.wait_for_function("hero.drill.phase===1")
+    p.tap("#strikeButton")
+    p.wait_for_function("hero.drill.retry && hero.drill.guard.armored")
+    # Use genuine multi-event touchscreen holds in Chromium.
+    session = p.context.new_cdp_session(p)
+    for button, ready, passed in [
+        ("#strikeButton", "strikePress?.age>=chargeTime", "hero.drill.phase===2"),
+        ("#technique", "hero.focus?.age>=chargeTime", "mode==='result'"),
+    ]:
+        box = p.locator(button).bounding_box()
+        point = dict(x=box["x"] + box["width"] / 2, y=box["y"] + box["height"] / 2)
+        session.send(
+            "Input.dispatchTouchEvent", dict(type="touchStart", touchPoints=[point])
+        )
+        p.wait_for_function(ready)
+        session.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
+        p.wait_for_function(passed)
+    assert p.evaluate(
+        "localStorage.roninLesson==='done' && !legacy.forge.xp && !history4.length"
+    )
+    p.evaluate("home()")
+    p.tap("#how")
+    p.tap("#learn")
+    p.tap("#stop")
+    p.tap(".retire")
+    assert p.evaluate("mode==='menu' && !document.body.hasAttribute('data-drill')")
+    assert p.evaluate("""() => {
+      const advance=seconds=>{for(let n=0;n<seconds*120&&mode==="run";n++)step(1/120)};
+      for(let k=0;k<3;k++){
+        legacy.owned=[0,1,2];legacy.chosen=k;
+        const before=JSON.stringify(snapshot());
+        startDrill();advance(22);
+        if(foes.length!==3||remaining!==18)return false;
+        dash(Math.PI);advance(2);
+        if(!hero.drill.retry)return false;
+        dash(0);advance(2);
+        beginStrike("key");advance(.6);releaseStrike("key");advance(2);
+        if(hero.drill.phase!==2)return false;
+        beginArt("key");releaseArt("key");advance(2);
+        if(!hero.drill.retry || hero.recharge)return false;
+        beginArt("key");advance(.6);releaseArt("key");pause();resume();advance(4);
+        if(mode!=="result"||JSON.stringify(snapshot())!==before)return false;
+        home();
+      }
+      return true;
+    }""")
+    p.close()
+
+    p = boot(browser, 960, 440)
+    assert p.evaluate("""() => {
+      const save=snapshot();
+      save.legacy={...save.legacy,trail:1};
+      if(validSave(save))return false;
+      legacy.forge.catches=1;legacy.stamps[0]=1;legacy.raids=[100,0,0,0,0,0];legacy.circuit=[100,0,0];
+      trailMenu();
+      if(trailCount()!==4 || getComputedStyle($(".trailItem canvas")).position!=="static")return false;
+      for(let n=1;n<=4;n++){
+        document.querySelectorAll(".trailItem")[n-1].click();
+        if(legacy.trail!==n||!validTrail(legacy))return false;
+      }
+      start();wave=2;nextWave();foes=[];seals=[];
+      const h=hero;
+      h.omen={gate:true,wait:0,r:27,x:h.x+100,y:h.y};
+      omenTick(.01);draw();
+      shots=[{x:50,y:110,vx:0,vy:0},{x:90,y:100,vx:0,vy:0,hits:new Set()}];
+      dash(0);for(let n=0;n<24;n++)step(1/120);draw();
+      if(h.omen||h.cd>0||h.slow<1.6||shots.length!==1||!shots[0].hits)return false;
+      h.omen={gate:true,wait:-6.95};omenTick(.1);if(h.omen)return false;
+      beginStrike("key");tickStrike(.7);releaseStrike("key");technique(false);
+      if(h.moves.join()!=="0,1,1,0")return false;
+      h.skills=upgrades.slice(0,4).map(u=>u[1]);cleared=1;suspendRun();
+      const saved=snapshot();
+      if(!validSave(saved))return false;
+      saved.checkpoint={...saved.checkpoint,moves:[-1,0,0,0]};
+      if(validSave(saved))return false;
+      $("#continue").click();$(".routeCard").click();finish(false,true);showLog();
+      return history4[0].moves.join()==="0,1,1,0" && history4[0].dashes===1 && $("#logEntries").textContent.includes("с зарядом 1");
+    }""")
+    p.close()

@@ -14,6 +14,7 @@ const specials = [
   ],
 ];
 function beginArt(source) {
+  if (!drillAllows(2)) return false;
   if (
     mode !== "run" ||
     hero.hp <= 0 ||

@@ -54,7 +54,7 @@ def make_legacy_save(browser, html):
         old.get_by_text("Скачать копию", exact=True).click()
     data = json.loads(downloading.value.path().read_bytes())
     assert data["checkpoint"]["kind"] == 1 and data["checkpoint"]["cleared"] == 1
-    assert "forge" not in data["legacy"] and "kit" not in data["checkpoint"]
+    assert ("forge" in data["legacy"]) == ("kit" in data["checkpoint"])
     old.close()
     return data
 
@@ -120,15 +120,16 @@ def run(browser, files, legacy, exported):
         page.reload()
         assert ev("validSave(snapshot())")
         print("Android document accepted and reloaded")
-    if legacy:
-        data = make_legacy_save(browser, legacy)
+    for previous in legacy or []:
+        data = make_legacy_save(browser, previous)
         ev("home()")
         page.tap("#profile")
         ev("raw=>reviewSave(raw)", json.dumps(data, ensure_ascii=False))
         page.get_by_text("Заменить прогресс", exact=True).tap()
         page.reload()
         assert ev("legacy.jade") == data["legacy"]["jade"]
-        assert ev("rankOf()===1 && legacy.chosen===1 && validSave(snapshot())")
+        assert ev("legacy.chosen===1 && validSave(snapshot())")
+        assert ev("legacy.forge.xp") == data["legacy"].get("forge", {}).get("xp", 0)
         page.tap("#continue")
         page.locator(".routeCard").first.tap()
         assert ev(
@@ -148,7 +149,12 @@ def run(browser, files, legacy, exported):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--legacy", type=Path, help="Standalone HTML from version 9.1")
+    parser.add_argument(
+        "--legacy",
+        action="append",
+        type=Path,
+        help="Previous standalone HTML, repeat for each version",
+    )
     parser.add_argument(
         "--exported",
         type=Path,
