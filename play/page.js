@@ -21,7 +21,7 @@ form.addEventListener("submit", (e) => {
   }
   const d = new FormData(form);
   const msg = [
-    "Алый ронин 11.1 · " + d.get("platform"),
+    "Алый ронин 11.1.1 · " + d.get("platform"),
     d.get("wave") ? "Волна " + d.get("wave") : "",
     "Ещё один забег? " + d.get("again"),
     note.value.trim(),
@@ -30,7 +30,7 @@ form.addEventListener("submit", (e) => {
     .join("\n");
   result.value = msg;
   const url = new URL("https://github.com/starfrank341-cmd/TestII/issues/new");
-  url.searchParams.set("title", "Отзыв об игре 11.1");
+  url.searchParams.set("title", "Отзыв об игре 11.1.1");
   url.searchParams.set("body", msg);
   issue.href = url.href;
   draft.hidden = false;

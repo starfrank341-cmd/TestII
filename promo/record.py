@@ -1,214 +1,293 @@
-"""Record actual game frames, scripted actions, titles, original music and Foley."""
+"""Edit replays recorded by capture.py. Only the camera and sound mix change here."""
 
-from pathlib import Path
 from base64 import b64decode
 from shutil import which
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from functools import partial
-from tempfile import TemporaryDirectory
+from functools import partial, lru_cache
 from threading import Thread
-from subprocess import Popen, PIPE, run
-import sys, wave
-import numpy as np
+from subprocess import Popen, PIPE, check_output
 from playwright.sync_api import sync_playwright
+from take import ROOT as root, OUT
+from scripts import SHORTS
+from scipy.ndimage import maximum_filter1d, uniform_filter1d, gaussian_filter1d
+import cv2 as cv
+import numpy as np
+import sys, json, wave
 
-root = Path(__file__).resolve().parents[1]
-cuts = {
-    "trailer": (
-        "crane",
+cv.setNumThreads(1)
+folder = root / "promo"
+rate = 44100
+fps = 30
+
+
+def cuts(edits):
+    t = 0
+    for name, start, duration, speed in edits:
+        first = round(t * fps)
+        t += duration
+        yield name, start, first, round(t * fps) - first, speed
+
+
+def sound(file, n):
+    data = check_output(
         [
-            ("ronin", 2, "Ронин", "Один против всех"),
-            ("chain", 2, "Рывок", "Задень троих и повтори"),
-            ("aya", 3, "Ая", "Замедли время"),
-            ("ren", 2, "Рэн", "Обрушь молнию"),
-            ("crane", 3, "Долина мельниц", "Ускользни от ветра"),
-            ("crab", 3, "Грот самоцветов", "Разбей кристалл"),
-            ("lion", 3, "Город над облаками", "Выдержи натиск льва"),
-            ("gift", 2, "Первое солнце", "Открой облик Ронина"),
-            ("end", 3),
-        ],
-    ),
-    "heroes": (
-        "dragon",
-        [
-            ("ronin", 2, "КОГО ВЫБЕРЕШЬ?", "Ронин", "Рывки от цели к цели"),
-            ("aya", 3, "КОГО ВЫБЕРЕШЬ?", "Ая", "Замедление и кольца сфер"),
-            ("ren", 2, "КОГО ВЫБЕРЕШЬ?", "Рэн", "Молния бьёт по площади"),
-            ("gift", 2, "ОБЛИК ТЕСТЕРА", "Первое солнце", "Пройди волну в версии 11.1"),
-            ("end", 2),
-        ],
-    ),
-    "islands": (
-        "shishi",
-        [
-            (
-                "crane",
-                3,
-                "ТРИ СТРАЖА   /   01",
-                "Журавль ветров",
-                "Успеешь уйти с линии?",
-            ),
-            (
-                "crab",
-                3,
-                "ТРИ СТРАЖА   /   02",
-                "Краб самоцветов",
-                "Рывком по кристаллу!",
-            ),
-            ("lion", 3, "ТРИ СТРАЖА   /   03", "Лев рассвета", "Увернись от лучей"),
-            ("end", 2),
-        ],
-    ),
-    "dash": (
-        "eclipse",
-        [
-            ("chain", 2, "ПРИЁМ   /   01", "Рывок за рывком", "Задень троих за рывок"),
-            (
-                "mist",
-                2,
-                "ПРИЁМ   /   02",
-                "Снова готов!",
-                "Прорвись через следующую тройку",
-            ),
-            ("ren", 2, "ПРИЁМ   /   03", "Гром с небес", "Зажми приём на 0,55 с"),
-            ("crab", 3, "ПРОВЕРКА", "Твой ход", "Разбей кристалл рывком"),
-            ("end", 2),
-        ],
-    ),
-}
+            "ffmpeg",
+            "-v",
+            "error",
+            "-stream_loop",
+            "-1",
+            "-i",
+            str(file),
+            "-t",
+            str(n / rate),
+            "-ac",
+            "1",
+            "-ar",
+            str(rate),
+            "-f",
+            "f32le",
+            "-",
+        ]
+    )
+    samples = np.frombuffer(data, "<f4")[:n]
+    return np.pad(samples, (0, n - len(samples)))
 
 
-def sound(file, shots):
-    rate = 44100
-    total = sum(x[1] for x in shots)
-    mix = np.zeros(total * rate)
-    rng = np.random.default_rng(44)
+# Match the frequency slide and envelope of the game's Web Audio oscillator.
+def tone(track, start, hz, end, length, volume, shape):
+    i = round(start * rate)
+    t = np.arange(min(round(length * rate), len(track) - i)) / rate
+    slope = np.log(end / hz) / length
+    phase = 2 * np.pi * hz * (np.expm1(slope * t) / slope if slope else t)
+    x = np.sin(phase)
+    if shape == "triangle":
+        x = np.arcsin(x) * 2 / np.pi
+    if shape == "square":
+        x = np.sign(x) * 0.63
+    if shape == "sawtooth":
+        x = (phase / np.pi % 2 - 1) * 0.84
+    env = np.where(
+        t < 0.008, t / 0.008, (0.0001 / volume) ** ((t - 0.008) / (length - 0.008))
+    )
+    track[i : i + len(t)] += volume * x * env
 
-    def hit(at, freq, vol):
-        i = int(at * rate)
-        t = np.arange(min(len(mix) - i, rate // 2)) / rate
-        env = np.exp(-t * 11) * np.minimum(1, t * 400)
-        wavelet = np.sin(np.pi * 2 * freq * (t + 0.052 * (1 - np.exp(-21 * t))))
-        noise = np.convolve(rng.standard_normal(len(t)), np.ones(8) / 8, "same")
-        mix[i : i + len(t)] += env * vol * (wavelet + noise * 0.68)
 
-    stamp = 0
-    for name, length, *_ in shots:
-        hit(stamp, 66, 0.34)
-        for dt in {
-            "chain": [0.24, 0.84, 1.44],
-            "mist": [0.24, 0.84, 1.44],
-            "ronin": [0.73, 0.91, 1.12, 1.31],
-            "gift": [0.73, 0.91, 1.12, 1.31],
-            "ren": [1.03],
-            "aya": [0.84, 1.19, 1.55, 1.85],
-            "end": [0.26],
-        }.get(name, [1.42, 2.14]):
-            hit(stamp + dt, {"aya": 664, "ren": 46, "end": 330}.get(name, 115), 0.22)
-        stamp += length
-    with wave.open(str(file), "wb") as w:
+@lru_cache(None)
+def log(name, kind):
+    return json.loads((OUT / name / (kind + ".json")).read_text())
+
+
+def mix(key, music, edits):
+    n = round(sum(x[2] for x in edits) * fps) * rate // fps
+    speech = sound(folder / "voice" / (key + ".wav"), n)
+    bed = sound(root / "music" / (music + ".mp3"), n)
+    active = uniform_filter1d(
+        maximum_filter1d(abs(speech), 15000).clip(0, 0.1) * 10, 8200
+    )
+    bed = bed / (np.mean(bed**2) ** 0.5) * (0.087 - 0.048 * active)
+    fx = np.zeros(n)
+    for name, start, first, count, speed in cuts(edits):
+        if not speed or name == "end":
+            continue
+        for frame, hz, end, length, v, shape, delay in log(name, "audio"):
+            offset = (frame - start) / speed
+            if 0 <= offset < count:
+                tone(fx, (first + offset) / fps + delay, hz, end, length, v, shape)
+    track = 0.96 * np.tanh(speech * 1.08 + bed + 0.30 * np.tanh(fx * 5.2))
+    track[-rate // 2 :] *= np.linspace(1, 0, rate // 2)
+    dest = OUT / (key + "-mix.wav")
+    with wave.open(str(dest), "wb") as w:
         w.setparams((1, 2, rate, 0, "NONE", ""))
-        w.writeframes((mix * 30000).astype("<i2").tobytes())
+        w.writeframes((track * 32767).astype("<i2").tobytes())
+    return dest
 
 
-def record(page, key, tmp):
-    song, shots = cuts[key]
-    folder = root / ("play" if key == "trailer" else "promo")
-    seconds = sum(s[1] for s in shots)
-    sound(tmp / "fx.wav", shots)
-    cmd = [
-        "ffmpeg",
-        "-v",
-        "error",
-        "-y",
-        "-f",
-        "image2pipe",
-        "-framerate",
-        "30",
-        "-vcodec",
-        "mjpeg",
-        "-i",
-        "-",
-        "-i",
-        str(root / "music" / (song + ".mp3")),
-        "-i",
-        str(tmp / "fx.wav"),
-        "-filter_complex",
-        f"[1:a]volume=0.88[m];[m][2:a]amix=inputs=2:normalize=0,alimiter=limit=0.94,afade=t=out:st={seconds-1}:d=1[a]",
-        "-map",
-        "0:v",
-        "-map",
-        "[a]",
-        "-pix_fmt",
-        "yuv420p",
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-threads",
-        "3",
-        "-crf",
-        "19",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "160k",
-        "-t",
-        str(seconds),
-        "-movflags",
-        "+faststart",
-        str(folder / (key + ".mp4")),
-    ]
-    proc = Popen(cmd, stdin=PIPE)
-    try:
-        for name, length, *copy in shots:
-            print(key, name, flush=True)
-            for n in range(30 * length):
-                frame = b64decode(
-                    page.evaluate(
-                        "args=>filmFrame(args)",
-                        [name, n, 30 * length, key != "trailer", *copy],
-                    )
-                )
-                proc.stdin.write(frame)
-    finally:
-        proc.stdin.close()
-        status = proc.wait()
-    assert not status
-    if key == "trailer":
-        run(
-            [
-                "ffmpeg",
-                "-v",
-                "error",
-                "-y",
-                "-ss",
-                "5.21",
-                "-i",
-                str(folder / "trailer.mp4"),
-                "-frames:v",
-                "1",
-                "-q:v",
-                "3",
-                str(folder / "poster.jpg"),
-            ],
-            check=True,
-        )
+def plates():
+    class Quiet(SimpleHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
 
-
-if __name__ == "__main__":
-    with TemporaryDirectory() as td, ThreadingHTTPServer(
-        ("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(root))
+    with ThreadingHTTPServer(
+        ("127.0.0.1", 0), partial(Quiet, directory=str(root))
     ) as server, sync_playwright() as pw:
         Thread(target=server.serve_forever, daemon=True).start()
         b = pw.chromium.launch(executable_path=which("chromium"))
-        p = b.new_page(viewport={"width": 1280, "height": 720})
-        p.add_init_script(
-            "window.requestAnimationFrame=()=>0; let seed0=12;Math.random=()=>((seed0=(Math.imul(seed0,1664525)+1013904223)>>>0)/4294967296)"
-        )
+        p = b.new_page()
         p.goto(f"http://127.0.0.1:{server.server_port}/index.html")
-        p.evaluate((root / "promo/film.js").read_text())
-        for key in sys.argv[1:] or cuts:
-            record(p, key, Path(td))
+        data = p.evaluate(
+            (folder / "film.js").read_text(), {k: v[0] for k, v in SHORTS.items()}
+        )
         b.close()
         server.shutdown()
+    return {
+        k: cv.imdecode(np.frombuffer(b64decode(v), np.uint8), cv.IMREAD_UNCHANGED)
+        for k, v in data.items()
+    }
+
+
+def at(img, x, y, w, h, size):
+    left = max(0, min(img.shape[1] - w, round(x - w / 2)))
+    top = max(0, min(img.shape[0] - h, round(y - h / 2)))
+    return cv.resize(img[top : top + h, left : left + w], size)
+
+
+def number(out, text, x, red=False):
+    col = (92, 94, 255) if red else (213, 244, 255)
+    face = cv.FONT_HERSHEY_DUPLEX
+    text = str(text)
+    w = cv.getTextSize(text, face, 1.48, 3)[0][0]
+    cv.putText(out, text, (x - w // 2, 1116), face, 1.48, col, 3, cv.LINE_AA)
+
+
+def status(out, art, key, stat, source):
+    x, y, mode, hp, wave_no, maximum, cd, sec, enemies, chain, boss = stat
+    number(out, f"{hp}/{maximum}", 144, hp <= 1)
+    number(out, wave_no, 360)
+    tag, value = "time", "0:%02d" % max(0, sec) if np.isfinite(sec) else "-"
+    if boss:
+        tag, value = "bossHP", boss
+    elif key == "dash":
+        tag, value = "chain", "x" + str(chain)
+    elif key == "history":
+        tag, value = "old", "4.0" if source == "old8" else "11.1.1"
+    elif key in ("last", "risk"):
+        tag, value = "foes", enemies
+    if mode == "reward":
+        tag, value = "pick", ""
+    if mode == "scene" and not boss:
+        tag, value = ("got" if hp else "loss"), ""
+    sprite = art[tag]
+    alpha = sprite[:, :, 3:] / 255.0
+    band = out[1027:1067, 475:675]
+    band[:] = band * (1 - alpha) + sprite[:, :, :3] * alpha
+    if value != "":
+        number(out, value, 575)
+
+
+# Focus on the actual selected card, leaving its label and description legible.
+cards = {
+    "cleared": (640, 245, 600),
+    "mirror": (360, 440, 358),
+    "shadow": (920, 407, 358),
+    "wind": (360, 440, 358),
+    "echo": (470, 423, 420),
+    "save": (640, 360, 600),
+}
+
+
+def render(art, key):
+    _, music, edits, _ = SHORTS[key]
+    wide = key == "trailer"
+    audio = mix(key, music, edits)
+    size = "1280x720" if wide else "720x1280"
+    target = (root / "play" if wide else folder) / (key + ".mp4")
+    cmd = (
+        f"ffmpeg -v error -y -f rawvideo -s {size} -pix_fmt bgr24 -r 30 -i - -i".split()
+        + [str(audio)]
+        + (
+            "-c:v libx264 -preset veryfast -threads 3 -crf 20 -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart".split()
+        )
+        + [str(target)]
+    )
+    with Popen(cmd, stdin=PIPE) as enc:
+        for name, start, first, count, speed in cuts(edits):
+            if name == "end":
+                if wide:
+                    frame = cv.imread(str(root / "play/cover.jpg"))
+                    canvas = cv.copyMakeBorder(frame, 23, 22, 0, 0, cv.BORDER_REPLICATE)
+                    canvas = cv.resize(canvas, (1280, 720))
+                else:
+                    canvas = art["end"][:, :, :3].copy()
+                for _ in range(count):
+                    enc.stdin.write(canvas)
+                continue
+            if not speed:
+                frame = cv.imread(str(OUT / (name + ".jpg")))
+                x, y, width = cards[name]
+            else:
+                path = name if wide else "portrait/" + name
+                info = log(path, "frames")
+                ids = [start + int(j * speed) for j in range(count)]
+                stats = [info[str(n)] for n in ids]
+                rush = json.loads((OUT / (name + ".json")).read_text()).get("rush", {})
+                attacks = [rush[str(n)] for n in ids if str(n) in rush]
+                spread = np.zeros(count)
+                if attacks and not wide:
+                    xmin, xmax = np.percentile(np.array(attacks)[:, 0], [0, 100])
+                    center = (xmin + xmax) / 2
+                    reach = min(1280, max(780, round(xmax - xmin) + 195))
+                    mask = [int(str(n) in rush) for n in ids]
+                    spread = gaussian_filter1d(
+                        maximum_filter1d(np.array(mask, float), 19), 3
+                    )
+                track = gaussian_filter1d(
+                    np.array([s[:2] for s in stats], float), 6, axis=0
+                )
+            last = -1
+            for j in range(count):
+                if speed:
+                    if last != ids[j]:
+                        last = ids[j]
+                        frame = cv.imread(str(OUT / path / f"{last}.jpg"))
+                    stat = stats[j]
+                if wide:
+                    enc.stdin.write(frame)
+                    continue
+                out = art[key][:, :, :3].copy()
+                if not speed:
+                    w = width + round(50 * (1 - j / count))
+                    stat = prev.copy()
+                    if key == "shadows":
+                        before = {
+                            "mirror": "583",
+                            "shadow": "1359",
+                            "wind": "3276",
+                            "echo": "3276",
+                        }
+                        stat = log("portrait/hunt32", "frames")[before[name]]
+                    if name == "cleared":
+                        stat[2] = "scene"
+                        stat[3] = next(
+                            e[3]
+                            for e in json.loads((OUT / "clutch4.json").read_text())[
+                                "log"
+                            ]
+                            if e[:3] == [1348, 2, "hp"]
+                        )
+                elif stat[2] == "scene":
+                    x, y = 902, 360
+                    w = 530
+                else:
+                    w = 648 if key in ("waves", "dash", "heroes", "risk") else 558
+                    x, y = np.clip(
+                        track[j], np.array(stat[:2]) - 150, np.array(stat[:2]) + 150
+                    )
+                    if spread[j] > 0.001:
+                        x += (center - x) * spread[j]
+                        w = round(w + (reach - w) * spread[j])
+                    if key == "dash" and first == 0:
+                        x, w = 780, 965
+                height = min(720, round(w * 800 / 720))
+                h = min(800, round(height * 720 / w))
+                shot = at(frame, x, y, w, height, (720, h))
+                if h < 800:
+                    # Keep the entire slash in view. Blurred margins preserve the arena aspect.
+                    low = cv.resize(shot, (25, 26))
+                    out[200:1000] = (
+                        cv.resize(cv.GaussianBlur(low, (7, 7), 2), (720, 800)) // 2
+                    )
+                top = 200 + (800 - h) // 2
+                out[top : top + h] = shot
+                status(out, art, key, stat, name)
+                prev = stat
+                enc.stdin.write(out)
+        enc.stdin.close()
+        if enc.wait():
+            raise RuntimeError(key)
+    print(key, target.stat().st_size, flush=True)
+
+
+if __name__ == "__main__":
+    art = plates()
+    for key in sys.argv[1:] or SHORTS:
+        render(art, key)

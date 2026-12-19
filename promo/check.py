@@ -9,7 +9,9 @@ from threading import Thread
 from urllib.parse import urlparse, parse_qs, urljoin
 from shutil import which
 from subprocess import check_output
-import json
+import json, wave
+from scripts import SHORTS
+from zipfile import ZipFile
 from playwright.sync_api import sync_playwright
 
 root = Path(__file__).resolve().parents[1]
@@ -18,7 +20,7 @@ root = Path(__file__).resolve().parents[1]
 def inspect():
     for path in [
         root / "play/trailer.mp4",
-        *(root / "promo" / (name + ".mp4") for name in ("dash", "heroes", "islands")),
+        *(root / "promo" / (name + ".mp4") for name in SHORTS if name != "trailer"),
     ]:
         meta = json.loads(
             check_output(
@@ -43,12 +45,25 @@ def inspect():
             (1280, 720) if wide else (720, 1280)
         )
         assert video["r_frame_rate"] == "30/1" and int(video["nb_frames"]) == (
-            690 if wide else 330
+            round(30 * sum(e[2] for e in SHORTS[path.stem][2]))
         )
         assert (
             audio["codec_name"] == "aac"
             and abs(float(video["duration"]) - float(audio["duration"])) < 0.1
         )
+        speech = root / "promo/voice" / (path.stem + ".wav")
+        subtitles = speech.with_suffix(".vtt")
+        with wave.open(str(speech)) as w:
+            assert (
+                abs(w.getnframes() / w.getframerate() - float(video["duration"])) < 0.02
+            )
+            assert any(w.readframes(w.getnframes()))
+        assert subtitles.read_text().splitlines()[3::3] == [
+            line for t, line in SHORTS[path.stem][3]
+        ]
+        with ZipFile(root / "promo/kit.zip") as kit:
+            for file in (path, subtitles, speech):
+                assert kit.read(file.name) == file.read_bytes(), file
         print(path.name, video["nb_frames"], audio["codec_name"], flush=True)
 
 
@@ -75,6 +90,8 @@ def run(browser, url):
     )
     p.wait_for_function("document.querySelector('video').currentTime>.2")
     p.evaluate("document.querySelector('video').pause()")
+    p.evaluate("document.querySelector('video').textTracks[0].mode='hidden'")
+    p.wait_for_function("document.querySelector('video').textTracks[0].cues?.length>0")
     p.locator(".links a").last.tap()
     assert p.url.endswith("#feedback")
     p.fill("[name=note]", "Ая & Рэн + 100% <b>тест</b>")
@@ -97,7 +114,7 @@ def run(browser, url):
     game = popup.value
     game.on("pageerror", lambda e: errors.append(str(e)))
     game.wait_for_selector("#start", timeout=60000)
-    assert game.locator("footer").inner_text() == "11.1"
+    assert game.locator("footer").inner_text() == "11.1.1"
     assert game.url == urljoin(url, "../")
     game.tap("#start")
     game.wait_for_function("mode==='run' && time>.25")

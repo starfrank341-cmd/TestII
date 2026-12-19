@@ -1,15 +1,12 @@
 """Export cover and cutouts from the live game renderer."""
 
-from record import (
-    root,
-    SimpleHTTPRequestHandler,
-    ThreadingHTTPServer,
-    Thread,
-    partial,
-    sync_playwright,
-    which,
-    b64decode,
-)
+from take import ROOT as root
+from base64 import b64decode
+from shutil import which
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from functools import partial
+from threading import Thread
+from playwright.sync_api import sync_playwright
 
 with ThreadingHTTPServer(
     ("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(root))

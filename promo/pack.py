@@ -1,13 +1,13 @@
 """Package ready-to-use media without private saves or local machine paths."""
 
 from pathlib import Path
+from scripts import SHORTS
 from zipfile import ZipFile, ZipInfo
 
 folder = Path(__file__).resolve().parent
 items = [
-    "heroes.mp4",
-    "dash.mp4",
-    "islands.mp4",
+    *(key + ".mp4" for key in SHORTS if key != "trailer"),
+    *("voice/" + key + "." + ext for key in SHORTS for ext in ["wav", "vtt"]),
     "posts.txt",
     "sessions.csv",
     "../play/cover.jpg",

@@ -1,8 +1,8 @@
-# Алый ронин 11.1 · Первое солнце
+# Алый ронин 11.1.1 · Первое солнце
 
 [**Страница открытого теста**](https://starfrank341-cmd.github.io/TestII/play/) · [Трейлер](play/trailer.mp4) · [Медиакит](promo/README.md) · [Оставить отзыв](https://starfrank341-cmd.github.io/TestII/play/#feedback)
 
-В тестовой версии пройди первую волну в походе, затем нажми на портрет героя → «Облики» → «Ронин» → «Первое солнце». Облик с боевым знаменем и золочёным шлемом сохранится вместе с прогрессом.
+В тестовой версии пройди первую волну в походе, затем нажми на портрет героя → «Облики» → «Ронин» → «Первое солнце». Облик с боевым знаменем и алой лентой на соломенной шляпе сохранится вместе с прогрессом.
 
 [Скачать APK для Android](https://raw.githubusercontent.com/starfrank341-cmd/TestII/main/dist/ronin.apk) · [Играть в браузере](https://starfrank341-cmd.github.io/TestII/) · [Автономный HTML](https://raw.githubusercontent.com/starfrank341-cmd/TestII/main/dist/ronin.html) · [Архив для itch.io](dist/ronin-itch.zip)
 

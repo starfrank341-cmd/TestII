@@ -326,7 +326,7 @@ function wardrobe(id = legacy.chosen) {
         "</b><span>" +
         (locked(i)
           ? i === 2
-            ? "Пройди волну в походе в 11.1"
+            ? "Пройди волну в походе в 11.1.1"
             : trials[id][0]
           : worn === i
             ? "Надет ✓"
