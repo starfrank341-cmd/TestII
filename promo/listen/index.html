@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Алый ронин · Пробы озвучки</title>
+    <link rel="icon" href="../../play/icon.png" />
+    <style>
+      @font-face {
+        font-family: Mont;
+        src: url(../../art/montserrat-cyrillic-800-normal.woff2);
+        font-weight: 800;
+        unicode-range: U+0400-052F;
+      }
+      @font-face {
+        font-family: Mont;
+        src: url(../../art/montserrat-latin-800-normal.woff2);
+        font-weight: 800;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        padding: clamp(12px, 4vh, 50px) 12px;
+        color: #271415;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        background:
+          linear-gradient(#2c1413bb, #1d1112f9),
+          url("../../art/dawn.webp") center/cover fixed;
+      }
+      main {
+        width: min(100%, 520px);
+        margin: auto;
+        background: #fff0d6;
+        box-shadow: 0 12px 64px #1a080768;
+        overflow: hidden;
+        border-radius: 12px;
+      }
+      header {
+        background: url("../../art/dawn.webp") 56% 26% / cover;
+        padding: 24px 6%;
+        min-height: 146px;
+        display: grid;
+        align-content: center;
+      }
+      h1,
+      button,
+      strong,
+      header span {
+        font:
+          800 16px/1.2 Mont,
+          Arial,
+          sans-serif;
+      }
+      header span {
+        color: #982613;
+        font-size: 12px;
+        letter-spacing: 1.5px;
+      }
+      h1 {
+        font-size: clamp(26px, 7vw, 34px);
+        line-height: 1.02;
+        letter-spacing: -0.7px;
+        margin: 9px 0 0;
+      }
+      section {
+        padding: 18px 6% 20px;
+      }
+      p {
+        margin: 0 0 13px;
+      }
+      button {
+        color: inherit;
+        cursor: pointer;
+      }
+      a {
+        color: #90280e;
+        text-underline-offset: 3px;
+      }
+      #panel {
+        background: #24181a;
+        color: #fff4d8;
+        padding: 16px 6% 13px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      strong {
+        font-size: 15px;
+      }
+      #all {
+        border: 1px solid #f4ba64;
+        border-radius: 24px;
+        padding: 8px 13px;
+        font-size: 13px;
+        background: none;
+        color: #ffd88c;
+      }
+      #all:hover {
+        background: #5b3125;
+      }
+      audio {
+        display: block;
+        width: 100%;
+        height: 44px;
+        margin: 12px auto 0;
+      }
+      #voices {
+        display: grid;
+        gap: 7px;
+      }
+      #voices button {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        text-align: left;
+        background: #fff9ed;
+        border: 1px solid #dcbf96;
+        border-radius: 7px;
+        padding: 9px 14px;
+        min-height: 49px;
+      }
+      #voices button:before {
+        content: "";
+        border-block: 7px solid transparent;
+        border-left: 11px solid #a7250c;
+      }
+      #voices button[aria-pressed="true"]:before {
+        height: 14px;
+        width: 4px;
+        border: 0;
+        border-inline: 4px solid currentColor;
+      }
+      #voices button[aria-pressed="true"] {
+        color: #fff7e2;
+        background: #a4250f;
+        border-color: #811c0a;
+      }
+      small {
+        font: 600 13px system-ui;
+        margin-left: auto;
+      }
+      footer {
+        margin-top: 16px;
+        font-size: 14px;
+        color: #60392a;
+      }
+      summary {
+        cursor: pointer;
+        margin-top: 12px;
+      }
+      @media (max-width: 450px) {
+        body {
+          padding: 0;
+          background: #fff0d6;
+        }
+        main {
+          border-radius: 0;
+          box-shadow: none;
+        }
+        header {
+          min-height: 125px;
+          background-position: 61% 26%;
+          padding-block: 16px;
+        }
+        section {
+          font-size: 15px;
+          padding-block: 14px;
+        }
+        #panel {
+          padding-block: 12px;
+        }
+        #voices button {
+          font-size: 15px;
+          gap: 10px;
+        }
+        small {
+          font-size: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <span>АЛЫЙ РОНИН</span>
+        <h1>Пробы<br />озвучки</h1>
+      </header>
+      <div id="panel">
+        <div class="row">
+          <strong id="label" aria-live="polite">Все голоса · 50 с</strong
+          ><button type="button" id="all">Все подряд</button>
+        </div>
+        <audio controls preload="metadata" src="all.mp3"></audio>
+      </div>
+      <section>
+        <p>
+          В каком голосе меньше слышен акцент? Послушай, как звучат «Алого
+          ронина» и «У меня одно сердце!».
+        </p>
+        <div id="voices">
+          <button data-track="eugene">1 · Евгений <small>10 с</small></button>
+          <button data-track="kseniya">2 · Ксения <small>10 с</small></button>
+          <button data-track="aidar">3 · Айдар <small>10 с</small></button>
+          <button data-track="denis">4 · Денис <small>10 с</small></button>
+          <button data-track="original">
+            Дмитрий <small>Было в ролике</small>
+          </button>
+        </div>
+        <footer>
+          <a href="all.mp3" download="ronin-voices.mp3"
+            >Скачать все пробы одним MP3</a
+          >
+          <details>
+            <summary>Текст и источники голосов</summary>
+            <p>
+              Это первый босс «Алого ронина». Он бросается вперёд. Я ухожу в
+              сторону. У босса одиннадцать. У меня одно сердце!
+            </p>
+            Синтез речи на русском языке. Варианты 1–3 подготовлены для
+            некоммерческого сравнения с помощью
+            <a href="https://github.com/snakers4/silero-models"
+              >Silero Models</a
+            >
+            v5_6_ru, Silero Team,
+            <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/"
+              >CC BY-NC-SA 4.0</a
+            >. Денис и Дмитрий —
+            <a
+              href="https://huggingface.co/rhasspy/piper-voices/tree/main/ru/ru_RU"
+              >Piper</a
+            >. Паузы и громкость выровнены.
+          </details>
+        </footer>
+      </section>
+    </main>
+    <script>
+      const player = document.querySelector("audio"),
+        label = document.querySelector("#label");
+      const voices = [...document.querySelectorAll("[data-track]")];
+      let single = null;
+      function refresh() {
+        const i = single ?? Math.min(4, Math.floor(player.currentTime / 10));
+        const title =
+          single === null &&
+          (player.ended || (player.paused && player.currentTime === 0))
+            ? "Все голоса · 50 с"
+            : voices[i].firstChild.textContent.trim();
+        if (label.textContent !== title) label.textContent = title;
+        voices.forEach((v, n) =>
+          v.setAttribute("aria-pressed", String(n === i && !player.paused)),
+        );
+      }
+      function play(i) {
+        single = i;
+        player.src = (i === null ? "all" : voices[i].dataset.track) + ".mp3";
+        player.play().catch((e) => {
+          if (e.name !== "AbortError") label.textContent = "Нажми ▶ в плеере";
+        });
+      }
+      voices.forEach(
+        (v, i) =>
+          (v.onclick = () => {
+            if (
+              !player.paused &&
+              (single ?? Math.floor(player.currentTime / 10)) === i
+            )
+              player.pause();
+            else play(i);
+          }),
+      );
+      document.querySelector("#all").onclick = () => play(null);
+      for (const event of [
+        "timeupdate",
+        "playing",
+        "pause",
+        "ended",
+        "loadedmetadata",
+      ])
+        player.addEventListener(event, refresh);
+      refresh();
+    </script>
+  </body>
+</html>

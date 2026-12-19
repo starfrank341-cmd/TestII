@@ -1,5 +1,7 @@
 # Первый набор тестеров
 
+[Сравнить русские голоса](listen/README.md) · [Пробы в браузере](https://starfrank341-cmd.github.io/TestII/promo/listen/)
+
 [Страница игры](https://starfrank341-cmd.github.io/TestII/play/) · [Тексты для публикаций](posts.txt) · [Скачать весь комплект](https://starfrank341-cmd.github.io/TestII/promo/kit.zip)
 
 ## Алый ронин 11.1.1
