@@ -445,3 +445,27 @@ def update_checks(browser, boot):
       return history4[0].moves.join()==="0,1,1,0" && history4[0].dashes===1 && $("#logEntries").textContent.includes("с зарядом 1");
     }""")
     p.close()
+
+    # A test reward is bound to the profile. No practice or lesson farming.
+    p = boot(browser, 780, 360, True)
+    p.evaluate("startDrill(); finish(false,true); practice(0); skipScene(); reward()")
+    assert p.evaluate("!legacy.firstSun")
+    p.evaluate("home(); start(); reward()")
+    assert "Первое солнце" in p.locator("#panel").inner_text()
+    p.evaluate("home(); wardrobe(0)")
+    p.locator('[data-look="2"]').tap()
+    p.reload()
+    assert p.evaluate("""() => {
+      if(legacy.firstSun!==2 || outfitIndex(0)!==2 || !validSave(snapshot()))return false;
+      const save=snapshot();
+      save.legacy={...legacy,firstSun:3};if(validSave(save))return false;
+      save.legacy={...legacy,firstSun:2,looks:1,trials:1};if(validSave(save))return false;
+      const mask=shadowFigure(0).toDataURL();
+      legacy.trials=1;wardrobe(0);
+      document.querySelectorAll(".outfit")[1].click();
+      if(legacy.firstSun!==1||outfitIndex(0)!==1||mask===shadowFigure(0).toDataURL())return false;
+      document.querySelectorAll(".outfit")[2].click();
+      if(legacy.looks||outfitIndex(0)!==2)return false;
+      home();start();reward();return !hero.sunGift;
+    }""")
+    p.close()

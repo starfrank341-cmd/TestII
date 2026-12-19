@@ -29,7 +29,7 @@ function paintKitsune() {
 }
 const silhouettes = [];
 function shadowFigure(id) {
-  const key = id + (legacy.looks & (1 << id) ? 3 : 0);
+  const key = id + outfitIndex(id) * 3;
   if (!silhouettes[key]) {
     const mask = document.createElement("canvas");
     mask.width = 128;

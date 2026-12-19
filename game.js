@@ -190,6 +190,7 @@ function change(next) {
 function dialog(next, title, html, buttons, back) {
   change(next);
   const panel = $("#panel");
+  panel.style.gridTemplateColumns = "";
   panel.dataset.mode = next;
   panel.setAttribute("aria-label", title);
   panel.classList.toggle(
@@ -1034,6 +1035,8 @@ function reward() {
   if (hero.circuit) return duelWon();
   if (hero.practice) return practiceResult(true);
   if (!hero.wounded) progressTask("clean");
+  hero.sunGift = firstSunTest && campaign() && wave === 1 && !legacy.firstSun;
+  if (hero.sunGift) legacy.firstSun = 1;
   hero.waveXp = earnXp(wave === 5 ? 24 : 10);
   legacy.jade += (wave === 5 ? 3 : 1) + (veteran() ? 1 : 0);
   saveLegacy();
@@ -1060,9 +1063,11 @@ function offerSkills(replace) {
       "</p>" +
       lootLine() +
       "</div>" +
-      (hero.pact.task
-        ? '<small class="jade">' + taskStatus() + "</small>"
-        : "") +
+      (hero.sunGift
+        ? '<small class="jade">Новый облик «Первое солнце» · Герои → Облики</small>'
+        : hero.pact.task
+          ? '<small class="jade">' + taskStatus() + "</small>"
+          : "") +
       (choices.some((u) => paths.some((p) => p.pair.includes(u[1])))
         ? '<small class="evoHelp">Уникальные карты берутся один раз. ★ открывает выбор ветви.</small>'
         : ""),

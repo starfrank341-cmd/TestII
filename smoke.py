@@ -686,10 +686,10 @@ def classic_checks(browser):
         seven.locator(".tailors button").nth(i).tap()
         assert seven.evaluate("""()=> {
           const cards=[...document.querySelectorAll(".outfit canvas")];
-          return cards.length===2&&cards[0].toDataURL()!==cards[1].toDataURL()&&!legacy.looks;
+          return cards.length===(+cards[0].dataset.hero===0?3:2)&&cards[0].toDataURL()!==cards[1].toDataURL()&&!legacy.looks;
         }""")
     seven.evaluate("legacy.trials=1;wardrobe(0)")
-    seven.locator(".outfit").last.tap()
+    seven.locator(".outfit").nth(1).tap()
     seven.reload()
     assert seven.evaluate("legacy.looks===1")
     seven.evaluate("""()=>{

@@ -351,6 +351,8 @@ function validSave(save) {
     (l.seven ?? 0) > 127 ||
     !count(l.trials ?? 0) ||
     (l.trials ?? 0) > 7 ||
+    (l.firstSun !== undefined && ![1, 2].includes(l.firstSun)) ||
+    (l.firstSun === 2 && l.looks & 1) ||
     !count(l.looks ?? 0) ||
     (l.looks ?? 0) > 7 ||
     (l.looks ?? 0) & ~(l.trials ?? 0) ||

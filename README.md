@@ -1,10 +1,14 @@
-# Алый ронин 11.0 · Врата ветра
+# Алый ронин 11.1 · Первое солнце
 
-[Скачать APK для Android](https://raw.githubusercontent.com/starfrank341-cmd/TestII/main/dist/ronin.apk) · [Играть в браузере](https://raw.githack.com/starfrank341-cmd/TestII/main/index.html) · [Автономный HTML](https://raw.githubusercontent.com/starfrank341-cmd/TestII/main/dist/ronin.html) · [Архив для itch.io](dist/ronin-itch.zip)
+[**Страница открытого теста**](https://starfrank341-cmd.github.io/TestII/play/) · [Трейлер](play/trailer.mp4) · [Медиакит](promo/README.md) · [Оставить отзыв](https://starfrank341-cmd.github.io/TestII/play/#feedback)
+
+В тестовой версии пройди первую волну в походе, затем нажми на портрет героя → «Облики» → «Ронин» → «Первое солнце». Облик с боевым знаменем и золочёным шлемом сохранится вместе с прогрессом.
+
+[Скачать APK для Android](https://raw.githubusercontent.com/starfrank341-cmd/TestII/main/dist/ronin.apk) · [Играть в браузере](https://starfrank341-cmd.github.io/TestII/) · [Автономный HTML](https://raw.githubusercontent.com/starfrank341-cmd/TestII/main/dist/ronin.html) · [Архив для itch.io](dist/ronin-itch.zip)
 
 Горизонтальная аркада на русском языке. Выбери Ронина, Аю или Рэна. Уворачивайся от ударов, собирай врагов в линию и прорывайся сквозь троих, чтобы сразу вернуть рывок. После каждой четвёртой обычной волны тебя ждёт босс. Победа позволяет продолжить путь со всеми усилениями или сохранить забег на границе глав.
 
-![Главное меню версии 11.0](docs/menu11.jpg)
+![Открытый тест](play/cover.jpg)
 
 ## Что нового в 11.0
 

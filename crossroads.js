@@ -301,8 +301,12 @@ function crown(ctx, e) {
 }
 function wardrobe(id = legacy.chosen) {
   const bit = 1 << id,
-    unlocked = !!(legacy.trials & bit),
-    worn = !!(legacy.looks & bit);
+    worn = outfitIndex(id);
+  const titles = ["Обычный", trials[id][1]];
+  if (id === 0 && (legacy.firstSun || firstSunTest))
+    titles.push("Первое солнце");
+  const locked = (i) =>
+    i === 2 ? !legacy.firstSun : i === 1 && !(legacy.trials & bit);
   dialog(
     "wardrobe",
     "Облики",
@@ -314,29 +318,38 @@ function wardrobe(id = legacy.chosen) {
         )
         .join("") +
       "</div>",
-    ["Обычный", trials[id][1]].map((title, i) => [
+    titles.map((title, i) => [
       '<canvas width="360" height="250" data-look="' +
         i +
         '"></canvas><b>' +
         title +
         "</b><span>" +
-        (i && !unlocked ? trials[id][0] : worn === !!i ? "Надет ✓" : "Надеть") +
+        (locked(i)
+          ? i === 2
+            ? "Пройди волну в походе в 11.1"
+            : trials[id][0]
+          : worn === i
+            ? "Надет ✓"
+            : "Надеть") +
         "</span>",
       () => {
-        if (i && !unlocked) return;
-        legacy.looks = i ? legacy.looks | bit : legacy.looks & ~bit;
+        if (locked(i)) return;
+        if (id === 0 && legacy.firstSun) legacy.firstSun = i === 2 ? 2 : 1;
+        legacy.looks = i === 1 ? legacy.looks | bit : legacy.looks & ~bit;
         saveLegacy();
         wardrobe(id);
       },
-      "routeCard outfit" + (worn === !!i ? " equipped" : ""),
+      "routeCard outfit" + (worn === i ? " equipped" : ""),
     ]),
     showRoster,
   );
   document
     .querySelectorAll(".tailors button")
     .forEach((el, i) => (el.onclick = () => wardrobe(i)));
+  $("#panel").style.gridTemplateColumns =
+    titles.length === 3 ? "repeat(3,minmax(0,1fr))" : "";
   document.querySelectorAll(".outfit").forEach((el, i) => {
-    el.disabled = worn === !!i || (!!i && !unlocked);
+    el.disabled = worn === i || locked(i);
     el.querySelector("canvas").dataset.hero = id;
   });
   $('.tailors [aria-pressed="true"]').focus({ preventScroll: true });

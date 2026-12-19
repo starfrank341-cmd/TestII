@@ -68,6 +68,7 @@ function sanctuary() {
                 ? "Вернуть обычный облик"
                 : "Надеть · " + trials[k][1],
               () => {
+                if (k === 0 && legacy.firstSun === 2) legacy.firstSun = 1;
                 legacy.looks ^= bit;
                 saveLegacy();
                 sanctuary();

@@ -307,3 +307,95 @@ function paintLayer(ctx, id, n, dy, degrees, front) {
   }
   ctx.restore();
 }
+
+// Limited to the 11.1 playtest build. Later builds can disable the grant
+// without invalidating the saved outfit or requiring a network account.
+const firstSunTest = true;
+function outfitIndex(id) {
+  if (id === 0 && legacy.firstSun === 2) return 2;
+  return legacy.looks & (1 << id) ? 1 : 0;
+}
+function firstSun(ctx, id, n, height, feet, x, lift, front) {
+  const [dx, dy, degrees] = fittings[0][n];
+  const edge = "#251421",
+    vermilion = "#cc3019",
+    gilt = "#ffce69";
+  ctx.save();
+  ctx.translate(height * x, feet - height * lift);
+  ctx.scale(height / 100, height / 100);
+  ctx.translate(dx, dy);
+  ctx.shadowBlur = 0;
+  if (!front) {
+    // A folded battle standard with split ends, swaying with the runner's stride.
+    ctx.translate(-23, 23);
+    ctx.rotate((n >= 4 && n <= 9 ? -0.62 : -0.23) + 0.07 * Math.sin(n * 2));
+    line(ctx, edge, 3, -7, 34, -7, -43);
+    line(ctx, gilt, 1, -7, 34, -7, -43);
+    enamel(ctx, -7, -44, 3);
+    poly(
+      ctx,
+      edge,
+      [
+        -7, -41, -26, -44, -41, -39, -51, -7, -39, -11, -34, -7, -24, -13, -7,
+        -11,
+      ],
+    );
+    poly(
+      ctx,
+      vermilion,
+      [
+        -9, -39, -26, -42, -39, -37, -48, -11, -36, -16, -34, -11, -24, -15, -9,
+        -13,
+      ],
+    );
+    poly(ctx, "#8d1720", [-28, -41, -39, -37, -48, -11, -36, -16]);
+    line(ctx, gilt, 1.3, -9, -37, -25, -40, -38, -35);
+    oval(ctx, gilt, -24, -27, 8);
+    oval(ctx, edge, -24, -27, 6.6);
+    poly(
+      ctx,
+      gilt,
+      [-30, -25, -24, -31, -18, -25, -23, -26, -24, -23, -25, -26],
+    );
+    line(ctx, gilt, 1, -9, -17, -24, -19, -34, -15);
+  } else {
+    ctx.translate(3, -1);
+    ctx.rotate((degrees * Math.PI) / 180);
+    const lacquer = ctx.createLinearGradient(-34, 0, 34, 0);
+    ["#110e18", "#5e2330", "#1c1924", "#552333", "#120f19"].forEach((col, i) =>
+      lacquer.addColorStop(i / 4, col),
+    );
+    poly(
+      ctx,
+      edge,
+      [
+        -37, 7, -24, -3, -9, -12, 9, -12, 25, -2, 37, 7, 30, 12, 8, 14, -20, 13,
+        -33, 11,
+      ],
+    );
+    poly(ctx, lacquer, [-35, 7, -7, -10, 7, -10, 35, 7, 23, 11, -20, 11]);
+    for (let j = -4; j <= 4; j++)
+      line(ctx, "#af5330", 0.9, j * 1.3, -9, j * 7.5, 8);
+    line(ctx, gilt, 1.3, -34, 7, -19, 10, 7, 11, 26, 10, 35, 7);
+    line(ctx, vermilion, 2, -33, 5, -18, 8, 8, 9, 24, 8, 33, 5);
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.scale(side, 1);
+      poly(ctx, edge, [0, 3, 14, 2, 24, -7, 29, -24, 18, -13, 0, -8]);
+      poly(ctx, gilt, [2, 1, 13, 0, 22, -7, 27, -20, 18, -11, 2, -6]);
+      poly(ctx, "#cc7428", [4, 0, 14, -2, 22, -8, 14, -5, 4, -4]);
+      line(ctx, "#fff8cd", 1.3, 6, -5, 18, -10, 25, -17);
+      ctx.restore();
+    }
+    enamel(ctx, 0, -5, 10);
+    oval(ctx, "#a71913", 0, -5, 7.3);
+    oval(ctx, "#ff4a1f", 0, -6, 5.7);
+    oval(ctx, "#ffd782", -2, -9, 2.1);
+    for (let j = -3; j <= 3; j++) enamel(ctx, j * 8, 11.3 - j * j * 0.14, 1.2);
+    line(ctx, edge, 2, -23, 10, -22, 27);
+    for (const t of [13, 17, 21, 25]) enamel(ctx, -22, t, 2.1);
+    poly(ctx, edge, [-22, 25, -28, 39, -22, 36, -18, 40, -18, 28]);
+    poly(ctx, vermilion, [-22, 26, -26, 36, -22, 34, -19, 37, -20, 29]);
+  }
+  ctx.restore();
+}

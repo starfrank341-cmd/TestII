@@ -78,11 +78,9 @@ function cel(ctx, id, n, height, feet, x = 0, lift = 0) {
   if (!img.naturalWidth) return;
   const [sx, sy, w, h, pivot] = frames[n],
     scale = height / unit;
-  const dressed =
-    ctx.canvas.dataset?.look !== undefined
-      ? ctx.canvas.dataset.look === "1"
-      : legacy.looks & (1 << id);
-  if (dressed) garment(ctx, id, n, height, feet, x, lift, false);
+  const look = Number(ctx.canvas.dataset?.look ?? outfitIndex(id));
+  const dress = look === 2 ? firstSun : garment;
+  if (look) dress(ctx, id, n, height, feet, x, lift, false);
   ctx.drawImage(
     img,
     sx,
@@ -94,7 +92,7 @@ function cel(ctx, id, n, height, feet, x = 0, lift = 0) {
     w * scale,
     h * scale,
   );
-  if (dressed) garment(ctx, id, n, height, feet, x, lift, true);
+  if (look) dress(ctx, id, n, height, feet, x, lift, true);
 }
 const jumpArc = (t) => 4 * t * (1 - t);
 function cycle(t, frames) {
