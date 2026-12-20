@@ -326,38 +326,71 @@ function firstSun(ctx, id, n, height, feet, x, lift, front) {
   ctx.translate(dx, dy);
   ctx.shadowBlur = 0;
   if (!front) {
-    // A folded battle standard with split ends, swaying with the runner's stride.
-    ctx.translate(-23, 23);
-    ctx.rotate((n >= 4 && n <= 9 ? -0.62 : -0.23) + 0.07 * Math.sin(n * 2));
-    line(ctx, edge, 3, -7, 34, -7, -43);
-    line(ctx, gilt, 1, -7, 34, -7, -43);
-    enamel(ctx, -7, -44, 3);
-    poly(
-      ctx,
-      edge,
-      [
-        -7, -41, -26, -44, -41, -39, -51, -7, -39, -11, -34, -7, -24, -13, -7,
-        -11,
-      ],
+    // The short bamboo shaft ends at the shoulder, even in a low dash.
+    const running = n >= 4 && n <= 9;
+    const wave = Math.sin(n * 1.7);
+    ctx.translate(n === 10 ? -14 : -19, running ? 14 : 18);
+    ctx.rotate((running || n === 3 || n === 13 ? -0.48 : -0.28) + 0.035 * wave);
+    ctx.lineJoin = "round";
+    line(ctx, edge, 2.7, 0, 9, 0, -38);
+    line(ctx, "#c47a3f", 1.3, 0, 8, 0, -38);
+    line(ctx, gilt, 0.65, -0.5, -12, -0.5, -35);
+    poly(ctx, edge, [0, -42, 2.7, -37, 0, -34, -2.7, -37]);
+    poly(ctx, gilt, [0, -41, 1.4, -37, 0, -35, -1.4, -37]);
+    // The trailing edge flutters independently of the sewn hoist.
+    ctx.translate(-1, -33);
+    ctx.transform(
+      1,
+      running ? 0.32 + 0.08 * wave : 0.13 + 0.06 * wave,
+      0,
+      1,
+      0,
+      0,
     );
-    poly(
-      ctx,
-      vermilion,
-      [
-        -9, -39, -26, -42, -39, -37, -48, -11, -36, -16, -34, -11, -24, -15, -9,
-        -13,
-      ],
-    );
-    poly(ctx, "#8d1720", [-28, -41, -39, -37, -48, -11, -36, -16]);
-    line(ctx, gilt, 1.3, -9, -37, -25, -40, -38, -35);
-    oval(ctx, gilt, -24, -27, 8);
-    oval(ctx, edge, -24, -27, 6.6);
-    poly(
-      ctx,
-      gilt,
-      [-30, -25, -24, -31, -18, -25, -23, -26, -24, -23, -25, -26],
-    );
-    line(ctx, gilt, 1, -9, -17, -24, -19, -34, -15);
+    const tail = wave * 3;
+    const silk = ctx.createLinearGradient(-46, 0, 0, 0);
+    silk.addColorStop(0, "#571023");
+    silk.addColorStop(0.28, "#ab231f");
+    silk.addColorStop(0.42, "#791329");
+    silk.addColorStop(0.54, "#ad171a");
+    silk.addColorStop(0.8, "#e44323");
+    silk.addColorStop(1, "#801421");
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-21, -10, -25, 7, -46, tail - 1);
+    ctx.quadraticCurveTo(-43, tail + 4, -34, tail + 9);
+    ctx.lineTo(-40, tail + 9);
+    ctx.lineTo(-35, tail + 12);
+    ctx.quadraticCurveTo(-38, tail + 15, -48, tail + 19);
+    ctx.bezierCurveTo(-31, tail + 26, -16, 13, 0, 21);
+    ctx.closePath();
+    ctx.fillStyle = silk;
+    ctx.fill();
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.save();
+    ctx.clip();
+    for (const dy of [1.5, 19]) {
+      ctx.beginPath();
+      ctx.moveTo(0, dy);
+      ctx.bezierCurveTo(-20, dy - 9, -27, dy + 8, -47, dy + tail - 1);
+      ctx.strokeStyle = "#f1ad50";
+      ctx.lineWidth = 0.85;
+      ctx.stroke();
+    }
+    poly(ctx, "#50112ac0", [-27, 1, -29, 14, -23, 18, -26, 20, -31, 20]);
+    poly(ctx, "#fc70432e", [-23, 0, -16, -2, -18, 18, -25, 20]);
+    // The sun over two brush strokes echoes the trim on the straw hat.
+    oval(ctx, gilt, -14, 8, 5.3);
+    poly(ctx, "#a71b20", [-22, 10, -10, 9, -7, 11, -19, 12]);
+    line(ctx, "#ffe5a0", 1.15, -22, 11, -9, 10);
+    line(ctx, gilt, 0.95, -16, 13.4, -5, 12.4);
+    ctx.restore();
+    for (const v of [1, 18]) {
+      line(ctx, edge, 2.6, -2, v, 2.2, v + 1);
+      line(ctx, gilt, 1.2, -2, v, 2.2, v + 1);
+    }
   } else {
     // Keep the original painted straw, cuts and silhouette. The trim follows
     // both ends of each cel's brim, including the reversed victory pose.

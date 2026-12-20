@@ -77,14 +77,40 @@ def log(name, kind):
     return json.loads((OUT / name / (kind + ".json")).read_text())
 
 
+def score(n):
+    # The cut from the second wave to the new attempt changes the music.
+    # Let the final dash land in a brief lull before the victory theme.
+    timeline = np.arange(n) / rate
+    result = np.zeros(n)
+    for name, start, end in [
+        ("tengu", 0, 17),
+        ("lights", 17, 30.5),
+        ("gate", 30.5, 48.5),
+        ("dawn", 48.5, n / rate),
+    ]:
+        left = max(0, round((start - 0.35) * rate))
+        right = min(n, round((end + 0.35) * rate))
+        t = timeline[left:right]
+        segment = sound(root / "music" / (name + ".mp3"), right - left)
+        segment = segment / np.sqrt(np.mean(segment**2))
+        fade_in = np.clip((t - start + 0.35) / 0.7, 0, 1) if start else 1
+        fade_out = np.clip((end - t + 0.35) / 0.7, 0, 1)
+        result[left:right] += segment * np.sqrt(fade_in * fade_out)
+    return result * np.interp(
+        timeline, [0, 43.5, 46.6, 48.45, 48.85], [1, 1, 0.42, 0.13, 1]
+    )
+
+
 def mix(key, music, edits):
     n = round(sum(x[2] for x in edits) * fps) * rate // fps
     speech = sound(folder / "voice" / (key + ".wav"), n)
-    bed = sound(root / "music" / (music + ".mp3"), n)
+    bed = score(n) if key == "story" else sound(root / "music" / (music + ".mp3"), n)
     active = uniform_filter1d(
         maximum_filter1d(abs(speech), 15000).clip(0, 0.1) * 10, 8200
     )
     bed = bed / (np.mean(bed**2) ** 0.5) * (0.087 - 0.048 * active)
+    if key == "story":
+        bed *= 1 - 0.28 * active
     fx = np.zeros(n)
     for name, start, first, count, speed in cuts(edits):
         if not speed or name == "end":
@@ -93,6 +119,8 @@ def mix(key, music, edits):
             offset = (frame - start) / speed
             if 0 <= offset < count:
                 tone(fx, (first + offset) / fps + delay, hz, end, length, v, shape)
+    if key == "story":
+        fx *= 1 - 0.35 * active
     track = 0.96 * np.tanh(speech * 1.08 + bed + 0.30 * np.tanh(fx * 5.2))
     track[-rate // 2 :] *= np.linspace(1, 0, rate // 2)
     dest = OUT / (key + "-mix.wav")
@@ -191,6 +219,14 @@ def render(art, key):
     )
     with Popen(cmd, stdin=PIPE) as enc:
         for name, start, first, count, speed in cuts(edits):
+            section = key
+            if key == "story":
+                if name == "clutch4" or name == "cleared":
+                    section = "last"
+                elif 17 * fps <= first < 30.5 * fps:
+                    section = "shadows"
+                elif first > 0:
+                    section = "boss"
             if name == "end":
                 if wide:
                     frame = cv.imread(str(root / "play/cover.jpg"))
@@ -233,11 +269,11 @@ def render(art, key):
                 if wide:
                     enc.stdin.write(frame)
                     continue
-                out = art[key][:, :, :3].copy()
+                out = art[section][:, :, :3].copy()
                 if not speed:
                     w = width + round(50 * (1 - j / count))
                     stat = prev.copy()
-                    if key == "shadows":
+                    if section == "shadows":
                         before = {
                             "mirror": "583",
                             "shadow": "1359",
@@ -278,7 +314,7 @@ def render(art, key):
                     )
                 top = 200 + (800 - h) // 2
                 out[top : top + h] = shot
-                status(out, art, key, stat, name)
+                status(out, art, section, stat, name)
                 prev = stat
                 enc.stdin.write(out)
         enc.stdin.close()

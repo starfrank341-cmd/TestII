@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Алый ронин · Кто успеет?</title>
+    <meta name="theme-color" content="#1e1215" />
+    <link rel="icon" href="icon.png" />
+    <link rel="stylesheet" href="page.css" />
+    <style>
+      body {
+        background:
+          linear-gradient(115deg, #231013e6, #1a0e10ed),
+          url(../art/dawn.webp) center/cover fixed;
+        color: #ffe9be;
+      }
+      main {
+        width: min(97%, 820px);
+        margin: auto;
+        min-height: 100svh;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        align-items: center;
+        gap: 6%;
+        padding: 16px;
+      }
+      video {
+        width: min(100%, 51svh);
+        aspect-ratio: 9/16;
+        margin: auto;
+        border-radius: 4px;
+        box-shadow: 0 10px 52px #10090c99;
+      }
+      h1 {
+        font-size: clamp(28px, 5vw, 56px);
+        line-height: 1.04;
+        margin: 16px 0;
+      }
+      p {
+        margin: 12px auto 16px;
+      }
+      a,
+      a:hover,
+      .over {
+        color: var(--gold);
+      }
+      nav {
+        height: auto;
+        display: flex;
+        justify-content: center;
+        gap: 18px;
+        font-size: 14px;
+      }
+      .sweep {
+        display: flex;
+        align-items: center;
+        text-align: center;
+        margin: 14px 0 20px;
+      }
+      @media (max-aspect-ratio: 4/5) {
+        main {
+          display: block;
+          width: min(100%, 460px);
+          padding: 10px;
+          text-align: center;
+        }
+        video {
+          width: min(100%, 40svh);
+        }
+        h1,
+        p {
+          display: none;
+        }
+        .over {
+          margin: 16px 0 0;
+        }
+        .sweep {
+          height: 60px;
+          margin: 6px auto 12px;
+          width: min(320px, 100%);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <video
+        aria-label="Кто успеет? Два забега Ронина"
+        controls
+        playsinline
+        preload="metadata"
+        poster="story.jpg"
+        src="../promo/story.mp4"
+      >
+        <track
+          kind="captions"
+          src="../promo/voice/story.vtt"
+          srclang="ru"
+          label="Русский"
+        />
+      </video>
+      <div>
+        <div class="over">Алый ронин &nbsp; / &nbsp; 54 секунды</div>
+        <h1>Кто успеет?</h1>
+        <p>
+          У Ронина и у босса осталось по одной жизни. Кто нанесёт последний
+          удар?
+        </p>
+        <a class="sweep" href="../">Играть бесплатно</a>
+        <nav>
+          <a href="./">Об игре и APK</a
+          ><a href="../promo/story.mp4" download="ronin.mp4">Скачать ролик</a>
+        </nav>
+      </div>
+    </main>
+  </body>
+</html>

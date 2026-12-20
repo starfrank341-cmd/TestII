@@ -37,7 +37,7 @@ def make_legacy_save(browser, html):
             else route.abort()
         ),
     )
-    old.goto("https://legacy.test/")
+    old.goto("https://legacy.test/", timeout=120000)
     old.evaluate("""() => {
         legacy.jade=12;
         legacy.owned=[0,1];

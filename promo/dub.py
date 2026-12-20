@@ -12,6 +12,11 @@ voice = PiperVoice.load(OUT / "dmitri.onnx")
 folder = Path(__file__).parent / "voice"
 folder.mkdir(exist_ok=True)
 for key in sys.argv[1:] or SHORTS:
+    if key == "story":
+        import runpy
+
+        runpy.run_module("story_voice", run_name="__main__")
+        continue
     _, _, edits, lines = SHORTS[key]
     duration = sum(e[2] for e in edits)
     rate = 22050

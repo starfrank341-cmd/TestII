@@ -114,15 +114,35 @@ def run(browser, url):
     game = popup.value
     game.on("pageerror", lambda e: errors.append(str(e)))
     game.wait_for_selector("#start", timeout=60000)
-    assert game.locator("footer").inner_text() == "11.1.1"
+    assert game.locator("footer").inner_text() == "11.1.2"
     assert game.url == urljoin(url, "../")
     game.tap("#start")
     game.wait_for_function("mode==='run' && time>.25")
     game.tap("#stop")
     assert game.evaluate("mode==='pause'")
+    game.close()
+    p.locator('a[href="story.html"]').tap()
+    p.wait_for_url(urljoin(url, "story.html"))
+    for w, h in [(320, 630), (390, 844), (844, 390), (1280, 720)]:
+        p.set_viewport_size(dict(width=w, height=h))
+        assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        assert p.locator("video").is_visible()
+        assert p.locator(".sweep").is_visible()
+    p.evaluate("""async()=>{
+        const v=document.querySelector('video');
+        v.textTracks[0].mode='hidden';
+        v.muted=true;
+        await v.play()
+    }""")
+    p.wait_for_function("document.querySelector('video').currentTime>.25")
+    p.wait_for_function("document.querySelector('video').textTracks[0].cues?.length>0")
+    assert p.evaluate(
+        "document.querySelector('video').textTracks[0].cues.length"
+    ) == len(SHORTS["story"][3])
+    assert abs(p.evaluate("document.querySelector('video').duration") - 54) < 0.1
     assert not errors, errors
     print(
-        "Landing page, trailer, form, matching APK, game launch and pause OK",
+        "Landing page, trailer, story with captions, form, matching APK, game launch and pause OK",
         url,
         flush=True,
     )

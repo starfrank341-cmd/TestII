@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.starfrank341.scarletronin"
-    android:versionCode="11101" android:versionName="11.1.1">
+    android:versionCode="11102" android:versionName="11.1.2">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>
     <uses-feature android:name="android.hardware.screen.landscape" android:required="false"/>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
